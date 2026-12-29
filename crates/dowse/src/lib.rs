@@ -81,6 +81,7 @@ mod ext_groups;
 mod extract;
 mod fold;
 mod frn_table;
+pub mod i18n;
 mod ignore_rules;
 mod indexer;
 mod inspect;

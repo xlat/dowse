@@ -12,6 +12,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **`dowse roots rebuild`**: Rebuilds every registered folder in one pass, keeping per-folder options. Use it after an index upgrade.
 
+- **CLI in English and French**: Messages, errors, logs and `--help` are now available in English and French as well as Chinese. The CLI follows the Windows display language (English when it is neither Chinese nor French); override it with `--lang en|fr|zh` or the `DOWSE_LANG` environment variable. The desktop app and the text returned by MCP tools are unchanged.
+
 ### Changed
 
 - The index schema is now version 7; existing indexes must be rebuilt once, with **Rebuild all folders** in the app or `dowse roots rebuild`.

@@ -68,9 +68,14 @@ pub fn add_root_with_progress(
     updater: &mut IndexUpdater,
     on_progress: impl FnMut(IndexProgress),
 ) -> Result<AddRootStats> {
-    let root = root
-        .canonicalize()
-        .with_context(|| format!("目录不存在: {}", root.display()))?;
+    let root = root.canonicalize().with_context(|| {
+        crate::tr!(
+            "目录不存在: {}",
+            "Directory does not exist: {}",
+            "Le dossier n'existe pas : {}",
+            root.display(),
+        )
+    })?;
 
     // 先做嵌套校验，失败就直接返回，不碰索引——嵌套是一个纯粹基于路径列表
     // 的判断，没必要先把整棵目录树扫一遍才发现选错了目录。
@@ -176,9 +181,14 @@ pub fn index_root_incremental_with_options_and_progress(
     mut on_progress: impl FnMut(IndexProgress),
 ) -> Result<IndexStats> {
     let start = Instant::now();
-    let new_root = new_root
-        .canonicalize()
-        .with_context(|| format!("目录不存在: {}", new_root.display()))?;
+    let new_root = new_root.canonicalize().with_context(|| {
+        crate::tr!(
+            "目录不存在: {}",
+            "Directory does not exist: {}",
+            "Le dossier n'existe pas : {}",
+            new_root.display(),
+        )
+    })?;
 
     // 先做嵌套校验（纯路径判断），失败就直接返回，不碰索引也不白扫一遍目录树。
     // 允许精确重复（幂等重扫），只挡真正的父子嵌套。
@@ -269,7 +279,11 @@ pub fn remove_root(
     let remaining = meta::registered_roots(index_dir)?;
     let queue = OcrQueue::for_index_dir(index_dir);
     queue.compact(&remaining);
-    queue.save().context("保存 OCR 队列状态失败")?;
+    queue.save().context(crate::i18n::pick(
+        "保存 OCR 队列状态失败",
+        "Failed to save the OCR queue",
+        "Échec de la sauvegarde de la file OCR",
+    ))?;
 
     Ok(RemoveRootStats {
         removed: outcome.removed,
@@ -294,13 +308,26 @@ pub fn rebuild_root_with_progress(
     updater: &mut IndexUpdater,
     on_progress: impl FnMut(IndexProgress),
 ) -> Result<AddRootStats> {
-    let canonical = root
-        .canonicalize()
-        .with_context(|| format!("根目录不存在或当前离线不可达: {}", root.display()))?;
+    let canonical = root.canonicalize().with_context(|| {
+        crate::tr!(
+            "根目录不存在或当前离线不可达: {}",
+            "The folder does not exist or is offline: {}",
+            "Le dossier n'existe pas ou est hors ligne : {}",
+            root.display(),
+        )
+    })?;
 
     let existing = meta::registered_roots(index_dir)?;
     if !meta::is_root_registered(&existing, &canonical) {
-        anyhow::bail!("目录 {} 不是已注册的索引根", root.display());
+        anyhow::bail!(
+            "{}",
+            crate::tr!(
+                "目录 {} 不是已注册的索引根",
+                "{} is not a registered folder",
+                "{} n'est pas un dossier enregistré",
+                root.display(),
+            )
+        );
     }
     let saved_opts = meta::root_options_for(index_dir, &canonical)?;
 
@@ -316,7 +343,11 @@ pub fn rebuild_root_with_progress(
     let all_roots = meta::registered_roots(index_dir)?;
     let queue = OcrQueue::for_index_dir(index_dir);
     queue.compact(&all_roots);
-    queue.save().context("保存 OCR 队列状态失败")?;
+    queue.save().context(crate::i18n::pick(
+        "保存 OCR 队列状态失败",
+        "Failed to save the OCR queue",
+        "Échec de la sauvegarde de la file OCR",
+    ))?;
 
     Ok(AddRootStats {
         indexed: stats.indexed,

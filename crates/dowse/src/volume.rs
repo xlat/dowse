@@ -106,8 +106,12 @@ pub(crate) fn probe_root_capability(root: &Path) -> RootCapability {
     // 不带 `--cfg test`，不受这条短路影响，快车道覆盖不受损。
     if cfg!(test) || std::env::var_os(FORCE_SLOW_LANE_ENV).is_some() {
         return RootCapability::Fallback {
-            reason: "测试环境（cfg(test) 或 DOWSE_FORCE_SLOW_LANE 逃生舱），强制走慢车道"
-                .to_string(),
+            reason: crate::i18n::pick(
+                "测试环境（cfg(test) 或 DOWSE_FORCE_SLOW_LANE 逃生舱），强制走慢车道",
+                "Test environment (cfg(test) or DOWSE_FORCE_SLOW_LANE), forcing the slow path",
+                "Environnement de test (cfg(test) ou DOWSE_FORCE_SLOW_LANE), voie lente imposée",
+            )
+            .to_string(),
         };
     }
 
@@ -141,15 +145,21 @@ fn log_capability(root: &Path, capability: &RootCapability) {
         RootCapability::Fast { volume } => {
             crate::diag::log_info(
                 "volume",
-                format!("{volume}: NTFS + 管理员权限，启用 MFT/USN 快速路径"),
+                crate::tr!(
+                    "{volume}: NTFS + 管理员权限，启用 MFT/USN 快速路径",
+                    "{volume}: NTFS with administrator rights, using the MFT/USN fast path",
+                    "{volume} : NTFS avec droits administrateur, voie rapide MFT/USN utilisée",
+                ),
             );
         }
         RootCapability::Fallback { reason } => {
             crate::diag::log_info(
                 "volume",
-                format!(
+                crate::tr!(
                     "{}: 走现有 walkdir + notify 路径（{reason}）",
-                    crate::display_path(&root.to_string_lossy())
+                    "{}: using the standard walkdir + notify path ({reason})",
+                    "{} : méthode standard walkdir + notify utilisée ({reason})",
+                    crate::display_path(&root.to_string_lossy()),
                 ),
             );
         }
@@ -303,27 +313,43 @@ mod platform {
     pub(super) fn probe(root: &Path) -> RootCapability {
         let Some(volume_root) = volume_root_path(root) else {
             return RootCapability::Fallback {
-                reason: "解析不出卷根路径".to_string(),
+                reason: crate::i18n::pick(
+                    "解析不出卷根路径",
+                    "cannot determine the volume root",
+                    "racine du volume introuvable",
+                )
+                .to_string(),
             };
         };
         let raw_vol_root = String::from_utf16_lossy(&volume_root);
         let norm_vol_root = normalize_volume_root_key(&raw_vol_root);
         if !is_standard_drive_root(&norm_vol_root) {
             return RootCapability::Fallback {
-                reason: format!(
+                reason: crate::tr!(
                     "子目录挂载卷或非标准盘符根（{}），改用通用索引与监听路径",
-                    crate::display_path(&raw_vol_root)
+                    "volume mounted in a folder or without a standard drive letter ({}), using the standard method",
+                    "volume monté dans un dossier ou sans lettre de lecteur standard ({}), méthode standard utilisée",
+                    crate::display_path(&raw_vol_root),
                 ),
             };
         }
         let Some(fs_name) = query_filesystem_name(&volume_root) else {
             return RootCapability::Fallback {
-                reason: "读取卷文件系统信息失败".to_string(),
+                reason: crate::i18n::pick(
+                    "读取卷文件系统信息失败",
+                    "failed to read the volume's file system information",
+                    "échec de la lecture du système de fichiers du volume",
+                )
+                .to_string(),
             };
         };
         if !fs_name.eq_ignore_ascii_case("NTFS") {
             return RootCapability::Fallback {
-                reason: format!("非 NTFS 卷（{fs_name}）"),
+                reason: crate::tr!(
+                    "非 NTFS 卷（{fs_name}）",
+                    "not an NTFS volume ({fs_name})",
+                    "volume non NTFS ({fs_name})",
+                ),
             };
         }
         let volume = format!(
@@ -338,7 +364,11 @@ mod platform {
                 RootCapability::Fast { volume }
             }
             Err(err) => RootCapability::Fallback {
-                reason: format!("未获管理员权限，该卷改用通用索引方式，功能不受影响: {err}"),
+                reason: crate::tr!(
+                    "未获管理员权限，该卷改用通用索引方式，功能不受影响: {err}",
+                    "no administrator rights, using the standard method with no loss of features: {err}",
+                    "pas de droits administrateur, méthode standard utilisée sans perte de fonctionnalité : {err}",
+                ),
             },
         }
     }
@@ -360,7 +390,12 @@ mod platform {
 
     pub(super) fn probe(_root: &Path) -> RootCapability {
         RootCapability::Fallback {
-            reason: "非 Windows 平台".to_string(),
+            reason: crate::i18n::pick(
+                "非 Windows 平台",
+                "not running on Windows",
+                "plateforme autre que Windows",
+            )
+            .to_string(),
         }
     }
 }

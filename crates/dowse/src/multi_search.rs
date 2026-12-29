@@ -119,13 +119,25 @@ impl Searcher {
         filters: SearchFilters<'_>,
     ) -> Result<MultiSearchResult> {
         if limit == 0 {
-            bail!("limit 必须大于 0");
+            bail!(
+                "{}",
+                crate::i18n::pick(
+                    "limit 必须大于 0",
+                    "limit must be greater than 0",
+                    "limit doit être supérieur à 0",
+                )
+            );
         }
         if queries.len() > MAX_MULTI_SEARCH_QUERIES {
             bail!(
-                "multi_search 最多支持 {} 路子查询，当前传入 {} 路",
-                MAX_MULTI_SEARCH_QUERIES,
-                queries.len()
+                "{}",
+                crate::tr!(
+                    "multi_search 最多支持 {} 路子查询，当前传入 {} 路",
+                    "multi_search accepts at most {} queries, got {}",
+                    "multi_search accepte au plus {} recherches, {} reçues",
+                    MAX_MULTI_SEARCH_QUERIES,
+                    queries.len(),
+                )
             );
         }
 
@@ -143,7 +155,14 @@ impl Searcher {
         }
 
         if deduped.is_empty() {
-            bail!("multi_search 至少需要 1 个非空查询词");
+            bail!(
+                "{}",
+                crate::i18n::pick(
+                    "multi_search 至少需要 1 个非空查询词",
+                    "multi_search needs at least 1 non-empty query",
+                    "multi_search a besoin d'au moins 1 recherche non vide",
+                )
+            );
         }
 
         let per_query_depth = limit.saturating_mul(3).clamp(30, 300);

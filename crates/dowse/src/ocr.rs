@@ -34,7 +34,11 @@ pub(crate) struct OcrCancelledError;
 
 impl std::fmt::Display for OcrCancelledError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("OCR 任务已响应停止信号取消")
+        f.write_str(crate::i18n::pick(
+            "OCR 任务已响应停止信号取消",
+            "The OCR task was cancelled",
+            "La tâche OCR a été annulée",
+        ))
     }
 }
 
@@ -53,7 +57,12 @@ pub(crate) fn validate_ocr_image_dimensions(
 ) -> anyhow::Result<()> {
     if raw_w == 0 || raw_h == 0 || oriented_w == 0 || oriented_h == 0 {
         anyhow::bail!(
-            "图片像素尺寸非法（存在 0 边长: raw={raw_w}x{raw_h}, oriented={oriented_w}x{oriented_h}）"
+            "{}",
+            crate::tr!(
+                "图片像素尺寸非法（存在 0 边长: raw={raw_w}x{raw_h}, oriented={oriented_w}x{oriented_h}）",
+                "Invalid image size (zero-length side: raw={raw_w}x{raw_h}, oriented={oriented_w}x{oriented_h})",
+                "Taille d'image invalide (côté nul : raw={raw_w}x{raw_h}, oriented={oriented_w}x{oriented_h})",
+            )
         );
     }
     if raw_w > MAX_OCR_IMAGE_DIMENSION
@@ -62,14 +71,24 @@ pub(crate) fn validate_ocr_image_dimensions(
         || oriented_h > MAX_OCR_IMAGE_DIMENSION
     {
         anyhow::bail!(
-            "图片单边像素超过安全上限 {MAX_OCR_IMAGE_DIMENSION} (raw={raw_w}x{raw_h}, oriented={oriented_w}x{oriented_h})"
+            "{}",
+            crate::tr!(
+                "图片单边像素超过安全上限 {MAX_OCR_IMAGE_DIMENSION} (raw={raw_w}x{raw_h}, oriented={oriented_w}x{oriented_h})",
+                "An image side exceeds the safety limit {MAX_OCR_IMAGE_DIMENSION} (raw={raw_w}x{raw_h}, oriented={oriented_w}x{oriented_h})",
+                "Un côté de l'image dépasse la limite de sécurité {MAX_OCR_IMAGE_DIMENSION} (raw={raw_w}x{raw_h}, oriented={oriented_w}x{oriented_h})",
+            )
         );
     }
     let raw_pixels = (raw_w as u64) * (raw_h as u64);
     let oriented_pixels = (oriented_w as u64) * (oriented_h as u64);
     if raw_pixels > MAX_OCR_IMAGE_PIXELS || oriented_pixels > MAX_OCR_IMAGE_PIXELS {
         anyhow::bail!(
-            "图片总像素超过安全上限 {MAX_OCR_IMAGE_PIXELS} (raw={raw_w}x{raw_h}, oriented={oriented_w}x{oriented_h})"
+            "{}",
+            crate::tr!(
+                "图片总像素超过安全上限 {MAX_OCR_IMAGE_PIXELS} (raw={raw_w}x{raw_h}, oriented={oriented_w}x{oriented_h})",
+                "The image pixel count exceeds the safety limit {MAX_OCR_IMAGE_PIXELS} (raw={raw_w}x{raw_h}, oriented={oriented_w}x{oriented_h})",
+                "Le nombre de pixels de l'image dépasse la limite de sécurité {MAX_OCR_IMAGE_PIXELS} (raw={raw_w}x{raw_h}, oriented={oriented_w}x{oriented_h})",
+            )
         );
     }
     Ok(())
@@ -359,7 +378,15 @@ mod engine_impl {
         fn into_anyhow(self, ctx: impl FnOnce() -> String) -> anyhow::Error {
             match self {
                 Self::Cancelled => anyhow::Error::new(super::OcrCancelledError),
-                Self::TimedOut => anyhow::anyhow!("{}（等待 WinRT 异步操作超过 30s 超时）", ctx()),
+                Self::TimedOut => anyhow::anyhow!(
+                    "{}",
+                    crate::tr!(
+                        "{}（等待 WinRT 异步操作超过 30s 超时）",
+                        "{} (WinRT operation timed out after 30s)",
+                        "{} (opération WinRT interrompue après 30 s)",
+                        ctx(),
+                    )
+                ),
                 Self::Win(e) => anyhow::anyhow!("{}: {e}", ctx()),
             }
         }
@@ -506,7 +533,11 @@ mod engine_impl {
     pub fn create_engine() -> anyhow::Result<Engine> {
         OcrEngine::TryCreateFromUserProfileLanguages()
             .map(Engine)
-            .map_err(|e| anyhow::anyhow!("创建 OCR 引擎失败（可能没有任何语言包）: {e}"))
+            .map_err(|e| anyhow::anyhow!("{}", crate::tr!(
+                "创建 OCR 引擎失败（可能没有任何语言包）: {e}",
+                "Failed to create the OCR engine (there may be no language pack): {e}",
+                "Échec de la création du moteur OCR (aucun module linguistique, peut-être) : {e}",
+            )))
     }
 
     /// 用标准 Win32 文件 I/O 读取受体积上限约束的字节，避开
@@ -517,27 +548,67 @@ mod engine_impl {
     ///
     /// 读完即关闭文件句柄，解码/渲染和 OCR 期间不占用源文件锁。
     fn read_bounded_bytes(path: &Path, max_bytes: u64, label: &str) -> anyhow::Result<Vec<u8>> {
-        let file = std::fs::File::open(path)
-            .with_context(|| format!("打开{label}失败 {}", path.display()))?;
+        let file = std::fs::File::open(path).with_context(|| {
+            crate::tr!(
+                "打开{label}失败 {}",
+                "Failed to open the {label} file {}",
+                "Échec de l'ouverture du fichier {label} {}",
+                path.display(),
+            )
+        })?;
         let len = file
             .metadata()
-            .with_context(|| format!("读取{label}元数据失败 {}", path.display()))?
+            .with_context(|| {
+                crate::tr!(
+                    "读取{label}元数据失败 {}",
+                    "Failed to read the {label} file metadata {}",
+                    "Échec de la lecture des métadonnées du fichier {label} {}",
+                    path.display(),
+                )
+            })?
             .len();
         if len > max_bytes {
-            anyhow::bail!("{label}体积超过上限 {} ({len} bytes)", path.display());
+            anyhow::bail!(
+                "{}",
+                crate::tr!(
+                    "{label}体积超过上限 {} ({len} bytes)",
+                    "The {label} file is over the size limit: {} ({len} bytes)",
+                    "Le fichier {label} dépasse la taille limite : {} ({len} octets)",
+                    path.display(),
+                )
+            );
         }
         let mut buf = Vec::with_capacity(len as usize);
         file.take(max_bytes.saturating_add(1))
             .read_to_end(&mut buf)
-            .with_context(|| format!("读取{label}字节失败 {}", path.display()))?;
+            .with_context(|| {
+                crate::tr!(
+                    "读取{label}字节失败 {}",
+                    "Failed to read the {label} file {}",
+                    "Échec de la lecture du fichier {label} {}",
+                    path.display(),
+                )
+            })?;
         if buf.len() as u64 > max_bytes {
-            anyhow::bail!("{label}体积超过上限 {}", path.display());
+            anyhow::bail!(
+                "{}",
+                crate::tr!(
+                    "{label}体积超过上限 {}",
+                    "The {label} file is over the size limit: {}",
+                    "Le fichier {label} dépasse la taille limite : {}",
+                    path.display(),
+                )
+            );
         }
         Ok(buf)
     }
 
     fn read_image_bytes(path: &Path) -> anyhow::Result<Vec<u8>> {
-        read_bounded_bytes(path, super::MAX_IMAGE_BYTES, "图片")
+        read_bounded_bytes(
+            path,
+            super::MAX_IMAGE_BYTES,
+            crate::i18n::pick("图片", "image", "image"),
+        )
     }
 
     fn bytes_to_random_access_stream(
@@ -598,8 +669,16 @@ mod engine_impl {
             return Err(anyhow::Error::new(super::OcrCancelledError));
         }
         let bytes = read_image_bytes(path)?;
-        let stream = bytes_to_random_access_stream(&bytes, stop)
-            .map_err(|e| e.into_anyhow(|| format!("创建图片内存流失败 {}", path.display())))?;
+        let stream = bytes_to_random_access_stream(&bytes, stop).map_err(|e| {
+            e.into_anyhow(|| {
+                crate::tr!(
+                    "创建图片内存流失败 {}",
+                    "Failed to create the in-memory image stream {}",
+                    "Échec de la création du flux mémoire de l'image {}",
+                    path.display(),
+                )
+            })
+        })?;
         drop(bytes);
 
         let res = (|| -> anyhow::Result<String> {
@@ -608,17 +687,50 @@ mod engine_impl {
                 stop,
                 WINRT_STEP_TIMEOUT,
             )
-            .map_err(|e| e.into_anyhow(|| format!("解码图片失败 {}", path.display())))?;
-            let orig_w = decoder
-                .OrientedPixelWidth()
-                .map_err(|e| anyhow::anyhow!("读取图片宽度失败 {}: {e}", path.display()))?;
-            let orig_h = decoder
-                .OrientedPixelHeight()
-                .map_err(|e| anyhow::anyhow!("读取图片高度失败 {}: {e}", path.display()))?;
+            .map_err(|e| {
+                e.into_anyhow(|| {
+                    crate::tr!(
+                        "解码图片失败 {}",
+                        "Failed to decode the image {}",
+                        "Échec du décodage de l'image {}",
+                        path.display(),
+                    )
+                })
+            })?;
+            let orig_w = decoder.OrientedPixelWidth().map_err(|e| {
+                anyhow::anyhow!(
+                    "{}",
+                    crate::tr!(
+                        "读取图片宽度失败 {}: {e}",
+                        "Failed to read the image width {}: {e}",
+                        "Échec de la lecture de la largeur de l'image {} : {e}",
+                        path.display(),
+                    )
+                )
+            })?;
+            let orig_h = decoder.OrientedPixelHeight().map_err(|e| {
+                anyhow::anyhow!(
+                    "{}",
+                    crate::tr!(
+                        "读取图片高度失败 {}: {e}",
+                        "Failed to read the image height {}: {e}",
+                        "Échec de la lecture de la hauteur de l'image {} : {e}",
+                        path.display(),
+                    )
+                )
+            })?;
             let raw_w = decoder.PixelWidth().unwrap_or(orig_w);
             let raw_h = decoder.PixelHeight().unwrap_or(orig_h);
-            super::validate_ocr_image_dimensions(raw_w, raw_h, orig_w, orig_h)
-                .with_context(|| format!("图片像素尺寸超出安全阈值 {}", path.display()))?;
+            super::validate_ocr_image_dimensions(raw_w, raw_h, orig_w, orig_h).with_context(
+                || {
+                    crate::tr!(
+                        "图片像素尺寸超出安全阈值 {}",
+                        "The image size exceeds the safety limits {}",
+                        "La taille de l'image dépasse les limites de sécurité {}",
+                        path.display(),
+                    )
+                },
+            )?;
 
             // WinRT `BitmapTransform` 先在原始像素方向上应用 ScaledWidth/ScaledHeight，
             // 再做 EXIF 旋转并应用 Bounds；90°/270° 旋转图需要互换缩放宽高。
@@ -630,16 +742,41 @@ mod engine_impl {
                 let bitmap =
                     wait_winrt_op(decoder.GetSoftwareBitmapAsync(), stop, WINRT_STEP_TIMEOUT)
                         .map_err(|e| {
-                            e.into_anyhow(|| format!("加载图片位图失败 {}", path.display()))
+                            e.into_anyhow(|| {
+                                crate::tr!(
+                                    "加载图片位图失败 {}",
+                                    "Failed to load the image bitmap {}",
+                                    "Échec du chargement du bitmap de l'image {}",
+                                    path.display(),
+                                )
+                            })
                         })?;
                 let result =
                     wait_winrt_op(engine.0.RecognizeAsync(&bitmap), stop, WINRT_STEP_TIMEOUT);
                 let _ = bitmap.Close();
-                let result = result
-                    .map_err(|e| e.into_anyhow(|| format!("OCR 识别失败 {}", path.display())))?;
+                let result = result.map_err(|e| {
+                    e.into_anyhow(|| {
+                        crate::tr!(
+                            "OCR 识别失败 {}",
+                            "OCR failed {}",
+                            "Échec de l'OCR {}",
+                            path.display(),
+                        )
+                    })
+                })?;
                 return Ok(result
                     .Text()
-                    .map_err(|e| anyhow::anyhow!("读取 OCR 文本失败 {}: {e}", path.display()))?
+                    .map_err(|e| {
+                        anyhow::anyhow!(
+                            "{}",
+                            crate::tr!(
+                                "读取 OCR 文本失败 {}: {e}",
+                                "Failed to read the OCR text {}: {e}",
+                                "Échec de la lecture du texte OCR {} : {e}",
+                                path.display(),
+                            )
+                        )
+                    })?
                     .to_string_lossy());
             }
 
@@ -648,23 +785,58 @@ mod engine_impl {
                 if stop.load(Ordering::Relaxed) {
                     return Err(anyhow::Error::new(super::OcrCancelledError));
                 }
-                let transform = BitmapTransform::new()
-                    .map_err(|e| anyhow::anyhow!("创建图片裁剪变换失败 {}: {e}", path.display()))?;
+                let transform = BitmapTransform::new().map_err(|e| {
+                    anyhow::anyhow!(
+                        "{}",
+                        crate::tr!(
+                            "创建图片裁剪变换失败 {}: {e}",
+                            "Failed to create the image crop transform {}: {e}",
+                            "Échec de la création du recadrage de l'image {} : {e}",
+                            path.display(),
+                        )
+                    )
+                })?;
                 if plan.needs_scale {
                     let (sw, sh) = if exif_swapped {
                         (plan.scaled_h, plan.scaled_w)
                     } else {
                         (plan.scaled_w, plan.scaled_h)
                     };
-                    transform
-                        .SetScaledWidth(sw)
-                        .map_err(|e| anyhow::anyhow!("设置缩放宽度失败 {}: {e}", path.display()))?;
-                    transform
-                        .SetScaledHeight(sh)
-                        .map_err(|e| anyhow::anyhow!("设置缩放高度失败 {}: {e}", path.display()))?;
+                    transform.SetScaledWidth(sw).map_err(|e| {
+                        anyhow::anyhow!(
+                            "{}",
+                            crate::tr!(
+                                "设置缩放宽度失败 {}: {e}",
+                                "Failed to set the scaled width {}: {e}",
+                                "Échec du réglage de la largeur {} : {e}",
+                                path.display(),
+                            )
+                        )
+                    })?;
+                    transform.SetScaledHeight(sh).map_err(|e| {
+                        anyhow::anyhow!(
+                            "{}",
+                            crate::tr!(
+                                "设置缩放高度失败 {}: {e}",
+                                "Failed to set the scaled height {}: {e}",
+                                "Échec du réglage de la hauteur {} : {e}",
+                                path.display(),
+                            )
+                        )
+                    })?;
                     transform
                         .SetInterpolationMode(BitmapInterpolationMode::Fant)
-                        .map_err(|e| anyhow::anyhow!("设置缩放插值失败 {}: {e}", path.display()))?;
+                        .map_err(|e| {
+                            anyhow::anyhow!(
+                                "{}",
+                                crate::tr!(
+                                    "设置缩放插值失败 {}: {e}",
+                                    "Failed to set the scaling mode {}: {e}",
+                                    "Échec du réglage du mode de mise à l'échelle {} : {e}",
+                                    path.display(),
+                                )
+                            )
+                        })?;
                 }
                 transform
                     .SetBounds(BitmapBounds {
@@ -673,7 +845,17 @@ mod engine_impl {
                         Width: tile.w,
                         Height: tile.h,
                     })
-                    .map_err(|e| anyhow::anyhow!("设置切片区域失败 {}: {e}", path.display()))?;
+                    .map_err(|e| {
+                        anyhow::anyhow!(
+                            "{}",
+                            crate::tr!(
+                                "设置切片区域失败 {}: {e}",
+                                "Failed to set the tile area {}: {e}",
+                                "Échec du réglage de la zone de découpe {} : {e}",
+                                path.display(),
+                            )
+                        )
+                    })?;
 
                 let bitmap = wait_winrt_op(
                     decoder.GetSoftwareBitmapTransformedAsync(
@@ -688,11 +870,13 @@ mod engine_impl {
                 )
                 .map_err(|e| {
                     e.into_anyhow(|| {
-                        format!(
+                        crate::tr!(
                             "裁剪图片切片 {}/{} 失败 {}",
+                            "Failed to crop image tile {}/{} {}",
+                            "Échec du découpage du morceau {}/{} de l'image {}",
                             idx + 1,
                             plan.tiles.len(),
-                            path.display()
+                            path.display(),
                         )
                     })
                 })?;
@@ -701,19 +885,27 @@ mod engine_impl {
                 let _ = bitmap.Close();
                 let ocr_res = ocr_res.map_err(|e| {
                     e.into_anyhow(|| {
-                        format!(
+                        crate::tr!(
                             "OCR 识别切片 {}/{} 失败 {}",
+                            "OCR failed on image tile {}/{} {}",
+                            "Échec de l'OCR sur le morceau {}/{} de l'image {}",
                             idx + 1,
                             plan.tiles.len(),
-                            path.display()
+                            path.display(),
                         )
                     })
                 })?;
-                tile_groups.push(
-                    extract_ocr_lines(&ocr_res).map_err(|e| {
-                        anyhow::anyhow!("提取切片 OCR 行失败 {}: {e}", path.display())
-                    })?,
-                );
+                tile_groups.push(extract_ocr_lines(&ocr_res).map_err(|e| {
+                    anyhow::anyhow!(
+                        "{}",
+                        crate::tr!(
+                            "提取切片 OCR 行失败 {}: {e}",
+                            "Failed to extract the OCR lines of a tile {}: {e}",
+                            "Échec de l'extraction des lignes OCR d'un morceau {} : {e}",
+                            path.display(),
+                        )
+                    )
+                })?);
             }
             Ok(super::merge_tile_ocr_lines(&tile_groups))
         })();
@@ -809,8 +1001,16 @@ mod engine_impl {
             return Err(anyhow::Error::new(super::OcrCancelledError));
         }
         let bytes = read_bounded_bytes(path, max_bytes, "PDF")?;
-        let pdf_stream = bytes_to_random_access_stream(&bytes, stop)
-            .map_err(|e| e.into_anyhow(|| format!("创建 PDF 内存流失败 {}", path.display())))?;
+        let pdf_stream = bytes_to_random_access_stream(&bytes, stop).map_err(|e| {
+            e.into_anyhow(|| {
+                crate::tr!(
+                    "创建 PDF 内存流失败 {}",
+                    "Failed to create the in-memory PDF stream {}",
+                    "Échec de la création du flux mémoire du PDF {}",
+                    path.display(),
+                )
+            })
+        })?;
         drop(bytes);
 
         let load_res = wait_winrt_op(
@@ -829,20 +1029,42 @@ mod engine_impl {
             Ok(doc) => doc,
             Err(e) => {
                 let _ = pdf_stream.Close();
-                return Err(e.into_anyhow(|| format!("加载 PDF 失败 {}", path.display())));
+                return Err(e.into_anyhow(|| {
+                    crate::tr!(
+                        "加载 PDF 失败 {}",
+                        "Failed to load the PDF {}",
+                        "Échec du chargement du PDF {}",
+                        path.display(),
+                    )
+                }));
             }
         };
 
         let run_res = (|| -> anyhow::Result<String> {
-            if pdf_doc
-                .IsPasswordProtected()
-                .map_err(|e| anyhow::anyhow!("检查 PDF 加密属性失败 {}: {e}", path.display()))?
-            {
+            if pdf_doc.IsPasswordProtected().map_err(|e| {
+                anyhow::anyhow!(
+                    "{}",
+                    crate::tr!(
+                        "检查 PDF 加密属性失败 {}: {e}",
+                        "Failed to check whether the PDF is encrypted {}: {e}",
+                        "Échec de la vérification du chiffrement du PDF {} : {e}",
+                        path.display(),
+                    )
+                )
+            })? {
                 return Ok(String::new());
             }
-            let total_pages = pdf_doc
-                .PageCount()
-                .map_err(|e| anyhow::anyhow!("读取 PDF 页数失败 {}: {e}", path.display()))?;
+            let total_pages = pdf_doc.PageCount().map_err(|e| {
+                anyhow::anyhow!(
+                    "{}",
+                    crate::tr!(
+                        "读取 PDF 页数失败 {}: {e}",
+                        "Failed to read the PDF page count {}: {e}",
+                        "Échec de la lecture du nombre de pages du PDF {} : {e}",
+                        path.display(),
+                    )
+                )
+            })?;
             let pages_to_ocr = total_pages.min(super::MAX_SCANNED_PDF_PAGES);
             let mut page_texts = Vec::with_capacity(pages_to_ocr as usize);
             for page_idx in 0..pages_to_ocr {
@@ -851,10 +1073,12 @@ mod engine_impl {
                 }
                 let text = recognize_pdf_page(engine, &pdf_doc, page_idx, stop).map_err(|e| {
                     e.into_anyhow(|| {
-                        format!(
+                        crate::tr!(
                             "PDF 第 {} 页渲染或 OCR 失败 {}",
+                            "Failed to render or OCR PDF page {} {}",
+                            "Échec du rendu ou de l'OCR de la page {} du PDF {}",
                             page_idx + 1,
-                            path.display()
+                            path.display(),
                         )
                     })
                 })?;
@@ -918,12 +1142,26 @@ mod engine_impl {
     pub struct Engine;
 
     pub fn create_engine() -> anyhow::Result<Engine> {
-        anyhow::bail!("OCR 仅支持 Windows")
+        anyhow::bail!(
+            "{}",
+            crate::i18n::pick(
+                "OCR 仅支持 Windows",
+                "OCR is only supported on Windows",
+                "L'OCR n'est pris en charge que sous Windows",
+            )
+        )
     }
 
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn recognize(_engine: &Engine, _path: &Path) -> anyhow::Result<String> {
-        anyhow::bail!("OCR 仅支持 Windows")
+        anyhow::bail!(
+            "{}",
+            crate::i18n::pick(
+                "OCR 仅支持 Windows",
+                "OCR is only supported on Windows",
+                "L'OCR n'est pris en charge que sous Windows",
+            )
+        )
     }
 
     pub fn recognize_cancelable(
@@ -934,7 +1172,14 @@ mod engine_impl {
         if stop.load(Ordering::Relaxed) {
             return Err(anyhow::Error::new(super::OcrCancelledError));
         }
-        anyhow::bail!("OCR 仅支持 Windows")
+        anyhow::bail!(
+            "{}",
+            crate::i18n::pick(
+                "OCR 仅支持 Windows",
+                "OCR is only supported on Windows",
+                "L'OCR n'est pris en charge que sous Windows",
+            )
+        )
     }
 
     #[cfg_attr(not(test), allow(dead_code))]
@@ -943,7 +1188,14 @@ mod engine_impl {
         _path: &Path,
         _max_bytes: u64,
     ) -> anyhow::Result<String> {
-        Err(anyhow::anyhow!("当前平台不支持系统 OCR"))
+        Err(anyhow::anyhow!(
+            "{}",
+            crate::i18n::pick(
+                "当前平台不支持系统 OCR",
+                "System OCR is not supported on this platform",
+                "L'OCR du système n'est pas pris en charge sur cette plateforme",
+            )
+        ))
     }
 
     pub fn recognize_pdf_cancelable(
@@ -955,7 +1207,14 @@ mod engine_impl {
         if stop.load(Ordering::Relaxed) {
             return Err(anyhow::Error::new(super::OcrCancelledError));
         }
-        Err(anyhow::anyhow!("当前平台不支持系统 OCR"))
+        Err(anyhow::anyhow!(
+            "{}",
+            crate::i18n::pick(
+                "当前平台不支持系统 OCR",
+                "System OCR is not supported on this platform",
+                "L'OCR du système n'est pas pris en charge sur cette plateforme",
+            )
+        ))
     }
 }
 

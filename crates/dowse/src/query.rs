@@ -300,7 +300,14 @@ pub(crate) fn parse(query: &str) -> Result<Parsed> {
         }
     }
     if groups.is_empty() {
-        bail!("查询里只有 OR / NOT 之类的连接词，没有实际的检索条件");
+        bail!(
+            "{}",
+            crate::i18n::pick(
+                "查询里只有 OR / NOT 之类的连接词，没有实际的检索条件",
+                "The query only contains connectors such as OR / NOT, with nothing to search for",
+                "La recherche ne contient que des connecteurs comme OR / NOT, sans rien à chercher",
+            )
+        );
     }
 
     Ok(Parsed {
@@ -330,7 +337,14 @@ fn classify_group(tokens: &[&str]) -> Result<Group> {
                     g.excluded.push((*next).to_string());
                     i += 1;
                 }
-                None => bail!("NOT 后面缺少要排除的词，例如 `限流 NOT 废弃`"),
+                None => bail!(
+                    "{}",
+                    crate::i18n::pick(
+                        "NOT 后面缺少要排除的词，例如 `限流 NOT 废弃`",
+                        "NOT must be followed by a word to exclude, e.g. `budget NOT draft`",
+                        "NOT doit être suivi d'un mot à exclure, par exemple `budget NOT brouillon`",
+                    )
+                ),
             }
             continue;
         }
@@ -353,7 +367,14 @@ fn classify_group(tokens: &[&str]) -> Result<Group> {
                     }
                     let (operand, phrase) = unquote(rest);
                     if operand.trim().is_empty() {
-                        bail!("path: 后面要跟路径关键词，例如 `path:报告` 或 `path:\"我的 文档\"`");
+                        bail!(
+                            "{}",
+                            crate::i18n::pick(
+                                "path: 后面要跟路径关键词，例如 `path:报告` 或 `path:\"我的 文档\"`",
+                                "path: must be followed by a path keyword, e.g. `path:reports` or `path:\"my documents\"`",
+                                "path: doit être suivi d'un mot du chemin, par exemple `path:rapports` ou `path:\"mes documents\"`",
+                            )
+                        );
                     }
                     g.paths.push(PathTerm { operand, phrase });
                     continue;
@@ -366,7 +387,12 @@ fn classify_group(tokens: &[&str]) -> Result<Group> {
                     let (operand, phrase) = unquote(rest);
                     if operand.trim().is_empty() {
                         bail!(
-                            "{field}: 后面要跟正文关键词，例如 `text:dog` 或 `text:\"dark mode\"`"
+                            "{}",
+                            crate::tr!(
+                                "{field}: 后面要跟正文关键词，例如 `text:dog` 或 `text:\"dark mode\"`",
+                                "{field}: must be followed by text to search for, e.g. `text:dog` or `text:\"dark mode\"`",
+                                "{field}: doit être suivi d'un texte à chercher, par exemple `text:chien` ou `text:\"mode sombre\"`",
+                            )
                         );
                     }
                     g.texts.push(TextTerm { operand, phrase });
@@ -411,8 +437,13 @@ fn split_cmp(operand: &str) -> Result<(Cmp, &str)> {
         Ok((Cmp::Lt, rest))
     } else {
         bail!(
-            "过滤条件 \"{operand}\" 缺少比较符，要写成 >、>=、< 或 <=，\
-             例如 mtime:>2026-01-01 或 size:<500kb"
+            "{}",
+            crate::tr!(
+                "过滤条件 \"{operand}\" 缺少比较符，要写成 >、>=、< 或 <=，\
+             例如 mtime:>2026-01-01 或 size:<500kb",
+                "The filter \"{operand}\" needs a comparison: >, >=, < or <=, e.g. mtime:>2026-01-01 or size:<500kb",
+                "Le filtre \"{operand}\" doit contenir une comparaison : >, >=, < ou <=, par exemple mtime:>2026-01-01 ou size:<500kb",
+            )
         )
     }
 }
@@ -421,7 +452,13 @@ fn split_cmp(operand: &str) -> Result<(Cmp, &str)> {
 fn parse_date_bound(operand: &str) -> Result<DateBound> {
     let (cmp, date_str) = split_cmp(operand)?;
     let parts: Vec<&str> = date_str.split('-').collect();
-    let bad = || format!("日期 \"{date_str}\" 格式不对，要写成 YYYY-MM-DD 或 YYYY-MM");
+    let bad = || {
+        crate::tr!(
+            "日期 \"{date_str}\" 格式不对，要写成 YYYY-MM-DD 或 YYYY-MM",
+            "Invalid date \"{date_str}\", use YYYY-MM-DD or YYYY-MM",
+            "Date \"{date_str}\" invalide, utilisez AAAA-MM-JJ ou AAAA-MM",
+        )
+    };
 
     let parse_num =
         |s: &str| -> Result<i64> { s.parse::<i64>().map_err(|_| anyhow::anyhow!(bad())) };
@@ -432,17 +469,47 @@ fn parse_date_bound(operand: &str) -> Result<DateBound> {
         _ => bail!(bad()),
     };
     if !(1..=9999).contains(&year) {
-        bail!("日期 \"{date_str}\" 的年份要在 1..=9999 之间");
+        bail!(
+            "{}",
+            crate::tr!(
+                "日期 \"{date_str}\" 的年份要在 1..=9999 之间",
+                "The year in \"{date_str}\" must be in 1..=9999",
+                "L'année de \"{date_str}\" doit être comprise dans 1..=9999",
+            )
+        );
     }
     if !(1..=12).contains(&month) {
-        bail!("日期 \"{date_str}\" 的月份要在 1..=12 之间");
+        bail!(
+            "{}",
+            crate::tr!(
+                "日期 \"{date_str}\" 的月份要在 1..=12 之间",
+                "The month in \"{date_str}\" must be in 1..=12",
+                "Le mois de \"{date_str}\" doit être compris dans 1..=12",
+            )
+        );
     }
     let dim = days_in_month(year, month as u32);
     if has_day && !(1..=dim as i64).contains(&day) {
-        bail!("日期 \"{date_str}\" 的日要在 1..={dim} 之间");
+        bail!(
+            "{}",
+            crate::tr!(
+                "日期 \"{date_str}\" 的日要在 1..={dim} 之间",
+                "The day in \"{date_str}\" must be in 1..={dim}",
+                "Le jour de \"{date_str}\" doit être compris dans 1..={dim}",
+            )
+        );
     }
 
-    let overflow_err = || anyhow::anyhow!("日期 \"{date_str}\" 超出有效时间戳范围");
+    let overflow_err = || {
+        anyhow::anyhow!(
+            "{}",
+            crate::tr!(
+                "日期 \"{date_str}\" 超出有效时间戳范围",
+                "The date \"{date_str}\" is outside the supported range",
+                "La date \"{date_str}\" est hors de la plage prise en charge",
+            )
+        )
+    };
     let start_ms = checked_date_to_ms(year, month as u32, day as u32).ok_or_else(overflow_err)?;
     // 同一天/同一月的"下一格"起点：有日就 +1 天（UTC 下一天恒为 86_400_000 毫秒，
     // 没有夏令时/闰秒的坑），没日就跳到次月 1 号。
@@ -468,7 +535,14 @@ fn parse_size_bound(operand: &str) -> Result<SizeBound> {
     let (cmp, rest) = split_cmp(operand)?;
     let rest = rest.trim();
     if rest.is_empty() {
-        bail!("size: 后面要跟体积，例如 size:>10mb 或 size:<500kb");
+        bail!(
+            "{}",
+            crate::i18n::pick(
+                "size: 后面要跟体积，例如 size:>10mb 或 size:<500kb",
+                "size: must be followed by a size, e.g. size:>10mb or size:<500kb",
+                "size: doit être suivi d'une taille, par exemple size:>10mb ou size:<500kb",
+            )
+        );
     }
 
     // 数字部分：数字和小数点连续段；剩下的当单位。允许 `1.5mb` 这种小数写法。
@@ -476,11 +550,25 @@ fn parse_size_bound(operand: &str) -> Result<SizeBound> {
         .find(|c: char| !(c.is_ascii_digit() || c == '.'))
         .unwrap_or(rest.len());
     let (num_str, unit_str) = rest.split_at(split_at);
-    let num: f64 = num_str
-        .parse()
-        .map_err(|_| anyhow::anyhow!("体积 \"{rest}\" 里的数字部分无法解析"))?;
+    let num: f64 = num_str.parse().map_err(|_| {
+        anyhow::anyhow!(
+            "{}",
+            crate::tr!(
+                "体积 \"{rest}\" 里的数字部分无法解析",
+                "Cannot read the number in the size \"{rest}\"",
+                "Nombre illisible dans la taille \"{rest}\"",
+            )
+        )
+    })?;
     if num < 0.0 {
-        bail!("体积不能是负数：\"{rest}\"");
+        bail!(
+            "{}",
+            crate::tr!(
+                "体积不能是负数：\"{rest}\"",
+                "A size cannot be negative: \"{rest}\"",
+                "Une taille ne peut pas être négative : \"{rest}\"",
+            )
+        );
     }
 
     let multiplier: f64 = match unit_str.trim().to_ascii_lowercase().as_str() {
@@ -488,7 +576,14 @@ fn parse_size_bound(operand: &str) -> Result<SizeBound> {
         "k" | "kb" => 1024.0,
         "m" | "mb" => 1024.0 * 1024.0,
         "g" | "gb" => 1024.0 * 1024.0 * 1024.0,
-        other => bail!("不认识的体积单位 \"{other}\"，只支持 kb / mb / gb（或省略按字节）"),
+        other => bail!(
+            "{}",
+            crate::tr!(
+                "不认识的体积单位 \"{other}\"，只支持 kb / mb / gb（或省略按字节）",
+                "Unknown size unit \"{other}\", use kb / mb / gb (or no unit for bytes)",
+                "Unité de taille inconnue \"{other}\", utilisez kb / mb / gb (ou aucune unité pour des octets)",
+            )
+        ),
     };
 
     let bytes = (num * multiplier).round();

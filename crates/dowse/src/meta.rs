@@ -133,12 +133,18 @@ fn meta_path(index_dir: &Path) -> PathBuf {
 pub(crate) fn load_meta(index_dir: &Path) -> Result<IndexMeta> {
     let path = meta_path(index_dir);
     let bytes = std::fs::read(&path).with_context(|| {
-        format!(
+        crate::tr!(
             "读不到索引元数据 {}——索引可能是旧版本或已损坏，请重建索引",
-            path.display()
+            "Cannot read the index metadata {}. The index may be outdated or damaged, please rebuild it",
+            "Impossible de lire les métadonnées de l'index {}. L'index est peut-être ancien ou endommagé, reconstruisez-le",
+            path.display(),
         )
     })?;
-    serde_json::from_slice(&bytes).context("索引元数据解析失败，请重建索引")
+    serde_json::from_slice(&bytes).context(crate::i18n::pick(
+        "索引元数据解析失败，请重建索引",
+        "Cannot parse the index metadata, please rebuild the index",
+        "Métadonnées de l'index illisibles, reconstruisez l'index",
+    ))
 }
 
 pub(crate) fn meta_lock_sibling_path(index_dir: &Path) -> PathBuf {
@@ -167,8 +173,13 @@ impl std::fmt::Display for WriterLockBusyError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "索引写入锁正被后台监听或桌面端进程占用 (LockBusy): {}",
-            crate::display_path(&self.index_dir.to_string_lossy())
+            "{}",
+            crate::tr!(
+                "索引写入锁正被后台监听或桌面端进程占用 (LockBusy): {}",
+                "The index write lock is held by a background watcher or the desktop app (LockBusy): {}",
+                "Le verrou d'écriture de l'index est détenu par une surveillance en arrière-plan ou par l'app (LockBusy) : {}",
+                crate::display_path(&self.index_dir.to_string_lossy()),
+            )
         )
     }
 }
@@ -350,8 +361,14 @@ pub(crate) fn acquire_writer_lock(index_dir: &Path) -> Result<WriterLockGuard> {
                 }
             }
             Err(err) => {
-                return Err(err)
-                    .with_context(|| format!("打开索引写入锁文件失败: {}", lock_path.display()));
+                return Err(err).with_context(|| {
+                    crate::tr!(
+                        "打开索引写入锁文件失败: {}",
+                        "Failed to open the index write lock file: {}",
+                        "Échec de l'ouverture du fichier de verrou d'écriture : {}",
+                        lock_path.display(),
+                    )
+                });
             }
         }
     }
@@ -360,9 +377,14 @@ pub(crate) fn acquire_writer_lock(index_dir: &Path) -> Result<WriterLockGuard> {
         Ok(None) => Err(anyhow::Error::new(WriterLockBusyError {
             index_dir: index_dir.to_path_buf(),
         })),
-        Err(err) => {
-            Err(err).with_context(|| format!("打开索引写入锁文件失败: {}", lock_path.display()))
-        }
+        Err(err) => Err(err).with_context(|| {
+            crate::tr!(
+                "打开索引写入锁文件失败: {}",
+                "Failed to open the index write lock file: {}",
+                "Échec de l'ouverture du fichier de verrou d'écriture : {}",
+                lock_path.display(),
+            )
+        }),
     }
 }
 
@@ -377,8 +399,13 @@ pub(crate) fn acquire_meta_lock(index_dir: &Path) -> Result<MetaLockGuard> {
             Ok(None) => {
                 if Instant::now() >= deadline {
                     bail!(
-                        "等待索引元数据互斥锁超时: {}",
-                        crate::display_path(&lock_path.to_string_lossy())
+                        "{}",
+                        crate::tr!(
+                            "等待索引元数据互斥锁超时: {}",
+                            "Timed out waiting for the index metadata lock: {}",
+                            "Délai dépassé en attendant le verrou des métadonnées de l'index : {}",
+                            crate::display_path(&lock_path.to_string_lossy()),
+                        )
                     );
                 }
                 std::thread::sleep(Duration::from_millis(sleep_ms));
@@ -386,7 +413,12 @@ pub(crate) fn acquire_meta_lock(index_dir: &Path) -> Result<MetaLockGuard> {
             }
             Err(err) => {
                 return Err(err).with_context(|| {
-                    format!("打开索引元数据互斥锁文件失败: {}", lock_path.display())
+                    crate::tr!(
+                        "打开索引元数据互斥锁文件失败: {}",
+                        "Failed to open the index metadata lock file: {}",
+                        "Échec de l'ouverture du fichier de verrou des métadonnées : {}",
+                        lock_path.display(),
+                    )
                 });
             }
         }
@@ -411,12 +443,30 @@ pub(crate) fn atomic_write_file(path: &Path, bytes: &[u8]) -> Result<()> {
     let tmp = path.with_file_name(format!(".{file_name}.tmp.{}.{seq}", std::process::id()));
 
     {
-        let mut f = std::fs::File::create(&tmp)
-            .with_context(|| format!("创建原子写临时文件失败: {}", tmp.display()))?;
-        f.write_all(bytes)
-            .with_context(|| format!("写入原子写临时文件失败: {}", tmp.display()))?;
-        f.sync_all()
-            .with_context(|| format!("刷新原子写临时文件失败: {}", tmp.display()))?;
+        let mut f = std::fs::File::create(&tmp).with_context(|| {
+            crate::tr!(
+                "创建原子写临时文件失败: {}",
+                "Failed to create the temporary file: {}",
+                "Échec de la création du fichier temporaire : {}",
+                tmp.display(),
+            )
+        })?;
+        f.write_all(bytes).with_context(|| {
+            crate::tr!(
+                "写入原子写临时文件失败: {}",
+                "Failed to write the temporary file: {}",
+                "Échec de l'écriture du fichier temporaire : {}",
+                tmp.display(),
+            )
+        })?;
+        f.sync_all().with_context(|| {
+            crate::tr!(
+                "刷新原子写临时文件失败: {}",
+                "Failed to flush the temporary file: {}",
+                "Échec de la synchronisation du fichier temporaire : {}",
+                tmp.display(),
+            )
+        })?;
     }
 
     let mut delay = Duration::from_millis(25);
@@ -436,19 +486,36 @@ pub(crate) fn atomic_write_file(path: &Path, bytes: &[u8]) -> Result<()> {
             }
             Err(err) => {
                 let _ = std::fs::remove_file(&tmp);
-                return Err(err).with_context(|| format!("原子替换文件失败: {}", path.display()));
+                return Err(err).with_context(|| {
+                    crate::tr!(
+                        "原子替换文件失败: {}",
+                        "Failed to replace the file: {}",
+                        "Échec du remplacement du fichier : {}",
+                        path.display(),
+                    )
+                });
             }
         }
     }
     let _ = std::fs::remove_file(&tmp);
-    Err(last_err.expect("重试循环至少记录一次错误"))
-        .with_context(|| format!("原子替换文件失败: {}", path.display()))
+    Err(last_err.expect("重试循环至少记录一次错误")).with_context(|| {
+        crate::tr!(
+            "原子替换文件失败: {}",
+            "Failed to replace the file: {}",
+            "Échec du remplacement du fichier : {}",
+            path.display(),
+        )
+    })
 }
 
 pub(crate) fn save_meta(index_dir: &Path, meta: &IndexMeta) -> Result<()> {
     let path = meta_path(index_dir);
     let bytes = serde_json::to_vec_pretty(meta)?;
-    atomic_write_file(&path, &bytes).context("原子替换索引元数据失败")
+    atomic_write_file(&path, &bytes).context(crate::i18n::pick(
+        "原子替换索引元数据失败",
+        "Failed to replace the index metadata",
+        "Échec du remplacement des métadonnées de l'index",
+    ))
 }
 
 pub(crate) fn is_safe_generation_id(gen_id: &str) -> bool {
@@ -471,7 +538,14 @@ pub fn active_tantivy_dir(index_dir: &Path) -> Result<PathBuf> {
     match meta.active_generation.as_deref() {
         Some(gen_id) => {
             if !is_safe_generation_id(gen_id) {
-                bail!("索引元数据中的代际标识无效: \"{gen_id}\"，请重建索引");
+                bail!(
+                    "{}",
+                    crate::tr!(
+                        "索引元数据中的代际标识无效: \"{gen_id}\"，请重建索引",
+                        "Invalid generation id in the index metadata: \"{gen_id}\", please rebuild the index",
+                        "Identifiant de génération invalide dans les métadonnées : \"{gen_id}\", reconstruisez l'index",
+                    )
+                );
             }
             Ok(generation_dir(index_dir, gen_id))
         }
@@ -573,9 +647,11 @@ pub fn cleanup_stale_generations(index_dir: &Path) -> usize {
                 Err(err) => {
                     crate::diag::log_warn(
                         "meta",
-                        format!(
+                        crate::tr!(
                             "清理旧索引代际 {} 暂未成功（可能仍有读取句柄），稍后重试: {err}",
-                            crate::display_path(&entry_path.to_string_lossy())
+                            "Cannot delete the old index {} yet (it may still be in use), will retry later: {err}",
+                            "Suppression de l'ancien index {} encore impossible (il est peut-être utilisé), nouvel essai plus tard : {err}",
+                            crate::display_path(&entry_path.to_string_lossy()),
                         ),
                     );
                 }
@@ -634,7 +710,11 @@ pub(crate) fn save_usn_cursor(index_dir: &Path, volume: &VolumeKey, cursor: UsnC
         Err(err) => {
             crate::diag::log_warn(
                 "meta",
-                format!("持久化 USN 游标失败（获取元数据锁失败，{volume}）: {err:#}"),
+                crate::tr!(
+                    "持久化 USN 游标失败（获取元数据锁失败，{volume}）: {err:#}",
+                    "Failed to save the USN cursor (could not get the metadata lock, {volume}): {err:#}",
+                    "Échec de la sauvegarde du curseur USN (verrou des métadonnées indisponible, {volume}) : {err:#}",
+                ),
             );
             return;
         }
@@ -644,14 +724,25 @@ pub(crate) fn save_usn_cursor(index_dir: &Path, volume: &VolumeKey, cursor: UsnC
         Err(err) => {
             crate::diag::log_warn(
                 "meta",
-                format!("持久化 USN 游标失败（读不到索引元数据，{volume}）: {err:#}"),
+                crate::tr!(
+                    "持久化 USN 游标失败（读不到索引元数据，{volume}）: {err:#}",
+                    "Failed to save the USN cursor (cannot read the index metadata, {volume}): {err:#}",
+                    "Échec de la sauvegarde du curseur USN (métadonnées de l'index illisibles, {volume}) : {err:#}",
+                ),
             );
             return;
         }
     };
     meta.usn_cursors.insert(volume.clone(), cursor);
     if let Err(err) = save_meta(index_dir, &meta) {
-        crate::diag::log_warn("meta", format!("持久化 USN 游标失败（{volume}）: {err:#}"));
+        crate::diag::log_warn(
+            "meta",
+            crate::tr!(
+                "持久化 USN 游标失败（{volume}）: {err:#}",
+                "Failed to save the USN cursor ({volume}): {err:#}",
+                "Échec de la sauvegarde du curseur USN ({volume}) : {err:#}",
+            ),
+        );
     }
 }
 
@@ -669,7 +760,11 @@ pub(crate) fn save_usn_cursor_if_generation(
         Err(err) => {
             crate::diag::log_warn(
                 "meta",
-                format!("持久化 USN 游标失败（获取元数据锁失败，{volume}）: {err:#}"),
+                crate::tr!(
+                    "持久化 USN 游标失败（获取元数据锁失败，{volume}）: {err:#}",
+                    "Failed to save the USN cursor (could not get the metadata lock, {volume}): {err:#}",
+                    "Échec de la sauvegarde du curseur USN (verrou des métadonnées indisponible, {volume}) : {err:#}",
+                ),
             );
             return false;
         }
@@ -679,7 +774,11 @@ pub(crate) fn save_usn_cursor_if_generation(
         Err(err) => {
             crate::diag::log_warn(
                 "meta",
-                format!("持久化 USN 游标失败（读不到索引元数据，{volume}）: {err:#}"),
+                crate::tr!(
+                    "持久化 USN 游标失败（读不到索引元数据，{volume}）: {err:#}",
+                    "Failed to save the USN cursor (cannot read the index metadata, {volume}): {err:#}",
+                    "Échec de la sauvegarde du curseur USN (métadonnées de l'index illisibles, {volume}) : {err:#}",
+                ),
             );
             return false;
         }
@@ -687,16 +786,26 @@ pub(crate) fn save_usn_cursor_if_generation(
     if meta.active_generation.as_deref() != expected_gen {
         crate::diag::log_warn(
             "meta",
-            format!(
+            crate::tr!(
                 "拒绝旧代际 USN 游标覆盖新代际（期望 {:?}，当前 {:?}，卷 {volume}）",
-                expected_gen, meta.active_generation
+                "Ignored a USN cursor from an older index generation (expected {:?}, current {:?}, volume {volume})",
+                "Curseur USN d'une ancienne génération de l'index ignoré (attendue {:?}, actuelle {:?}, volume {volume})",
+                expected_gen,
+                meta.active_generation,
             ),
         );
         return false;
     }
     meta.usn_cursors.insert(volume.clone(), cursor);
     if let Err(err) = save_meta(index_dir, &meta) {
-        crate::diag::log_warn("meta", format!("持久化 USN 游标失败（{volume}）: {err:#}"));
+        crate::diag::log_warn(
+            "meta",
+            crate::tr!(
+                "持久化 USN 游标失败（{volume}）: {err:#}",
+                "Failed to save the USN cursor ({volume}): {err:#}",
+                "Échec de la sauvegarde du curseur USN ({volume}) : {err:#}",
+            ),
+        );
         return false;
     }
     true
@@ -708,10 +817,15 @@ pub(crate) fn ensure_schema_version(index_dir: &Path) -> Result<IndexMeta> {
     let meta = load_meta(index_dir)?;
     if meta.schema_version != SCHEMA_VERSION {
         bail!(
-            "索引 schema 版本是 {}，当前程序需要 {}——字段定义已升级，请重建索引\
+            "{}",
+            crate::tr!(
+                "索引 schema 版本是 {}，当前程序需要 {}——字段定义已升级，请重建索引\
              （在桌面端点「重建全部目录」，或运行 `dowse roots rebuild`，会保留全部已注册目录）。",
-            meta.schema_version,
-            SCHEMA_VERSION
+                "The index uses schema version {}, but this program needs {}. Please rebuild it: choose \"Rebuild all folders\" in the desktop app, or run `dowse roots rebuild`. All registered folders are kept.",
+                "L'index utilise la version de schéma {}, mais ce programme attend la version {}. Reconstruisez-le : choisissez « Rebuild all folders » dans l'app, ou lancez `dowse roots rebuild`. Tous les dossiers enregistrés sont conservés.",
+                meta.schema_version,
+                SCHEMA_VERSION,
+            )
         );
     }
     Ok(meta)
@@ -745,9 +859,11 @@ pub fn inspect_index_meta(index_dir: &Path) -> Result<IndexMetaState> {
         }
         Err(err) => {
             return Err(err).with_context(|| {
-                format!(
+                crate::tr!(
                     "读取索引元数据失败 {}（为避免覆盖已有索引，操作已中止）",
-                    path.display()
+                    "Failed to read the index metadata {} (stopped to avoid overwriting the existing index)",
+                    "Échec de la lecture des métadonnées de l'index {} (arrêt pour ne pas écraser l'index existant)",
+                    path.display(),
                 )
             });
         }
@@ -791,15 +907,23 @@ pub fn recoverable_roots_from_meta(index_dir: &Path) -> Result<Option<Vec<PathBu
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(err) => {
             return Err(err).with_context(|| {
-                format!(
+                crate::tr!(
                     "读取索引元数据失败 {}（为避免覆盖已有根目录配置，操作已中止）",
-                    path.display()
+                    "Failed to read the index metadata {} (stopped to avoid overwriting the registered folders)",
+                    "Échec de la lecture des métadonnées de l'index {} (arrêt pour ne pas écraser les dossiers enregistrés)",
+                    path.display(),
                 )
             });
         }
     };
-    let parsed: MinimalRootsMeta = serde_json::from_slice(&bytes)
-        .with_context(|| format!("索引元数据 JSON 损坏或缺少 roots 字段: {}", path.display()))?;
+    let parsed: MinimalRootsMeta = serde_json::from_slice(&bytes).with_context(|| {
+        crate::tr!(
+            "索引元数据 JSON 损坏或缺少 roots 字段: {}",
+            "The index metadata is damaged or has no roots field: {}",
+            "Les métadonnées de l'index sont endommagées ou sans champ roots : {}",
+            path.display(),
+        )
+    })?;
     Ok(Some(parsed.roots))
 }
 
@@ -817,10 +941,22 @@ pub(crate) fn recoverable_roots_with_options(
         return Ok(Vec::new());
     };
     let path = meta_path(index_dir);
-    let bytes =
-        std::fs::read(&path).with_context(|| format!("读取索引元数据失败 {}", path.display()))?;
-    let parsed: MinimalOptionsMeta = serde_json::from_slice(&bytes)
-        .with_context(|| format!("索引元数据里的根目录策略已损坏: {}", path.display()))?;
+    let bytes = std::fs::read(&path).with_context(|| {
+        crate::tr!(
+            "读取索引元数据失败 {}",
+            "Failed to read the index metadata {}",
+            "Échec de la lecture des métadonnées de l'index {}",
+            path.display(),
+        )
+    })?;
+    let parsed: MinimalOptionsMeta = serde_json::from_slice(&bytes).with_context(|| {
+        crate::tr!(
+            "索引元数据里的根目录策略已损坏: {}",
+            "The folder options in the index metadata are damaged: {}",
+            "Les options des dossiers dans les métadonnées de l'index sont endommagées : {}",
+            path.display(),
+        )
+    })?;
     Ok(roots
         .into_iter()
         .map(|root| {
@@ -1048,20 +1184,38 @@ pub fn assert_no_root_nesting(existing: &[PathBuf], candidate: &Path) -> Result<
     for root in existing {
         let root_norm = best_effort_normalize(root);
         if lexical_same_path(&root_norm, &candidate_norm) {
-            bail!("目录 {} 已经是索引根，不用重复添加", candidate.display());
+            bail!(
+                "{}",
+                crate::tr!(
+                    "目录 {} 已经是索引根，不用重复添加",
+                    "{} is already a registered folder",
+                    "{} est déjà un dossier enregistré",
+                    candidate.display(),
+                )
+            );
         }
         if lexical_is_same_or_inside(&candidate_norm, &root_norm) {
             bail!(
-                "目录 {} 是已有根 {} 的子目录，不允许嵌套添加",
-                candidate.display(),
-                root.display()
+                "{}",
+                crate::tr!(
+                    "目录 {} 是已有根 {} 的子目录，不允许嵌套添加",
+                    "{} is inside the registered folder {}. Nested folders are not allowed",
+                    "{} se trouve dans le dossier enregistré {}. Les dossiers imbriqués ne sont pas autorisés",
+                    candidate.display(),
+                    root.display(),
+                )
             );
         }
         if lexical_is_same_or_inside(&root_norm, &candidate_norm) {
             bail!(
-                "目录 {} 是已有根 {} 的父目录，不允许嵌套添加",
-                candidate.display(),
-                root.display()
+                "{}",
+                crate::tr!(
+                    "目录 {} 是已有根 {} 的父目录，不允许嵌套添加",
+                    "{} contains the registered folder {}. Nested folders are not allowed",
+                    "{} contient le dossier enregistré {}. Les dossiers imbriqués ne sont pas autorisés",
+                    candidate.display(),
+                    root.display(),
+                )
             );
         }
     }
@@ -1104,16 +1258,26 @@ pub(crate) fn assert_no_root_nesting_allow_exact(
         }
         if lexical_is_same_or_inside(&candidate_norm, &root_norm) {
             bail!(
-                "目录 {} 是已有根 {} 的子目录，不允许嵌套添加",
-                candidate.display(),
-                root.display()
+                "{}",
+                crate::tr!(
+                    "目录 {} 是已有根 {} 的子目录，不允许嵌套添加",
+                    "{} is inside the registered folder {}. Nested folders are not allowed",
+                    "{} se trouve dans le dossier enregistré {}. Les dossiers imbriqués ne sont pas autorisés",
+                    candidate.display(),
+                    root.display(),
+                )
             );
         }
         if lexical_is_same_or_inside(&root_norm, &candidate_norm) {
             bail!(
-                "目录 {} 是已有根 {} 的父目录，不允许嵌套添加",
-                candidate.display(),
-                root.display()
+                "{}",
+                crate::tr!(
+                    "目录 {} 是已有根 {} 的父目录，不允许嵌套添加",
+                    "{} contains the registered folder {}. Nested folders are not allowed",
+                    "{} contient le dossier enregistré {}. Les dossiers imbriqués ne sont pas autorisés",
+                    candidate.display(),
+                    root.display(),
+                )
             );
         }
     }
@@ -1170,7 +1334,15 @@ pub fn set_root_options(index_dir: &Path, root: &Path, opts: RootOptions) -> Res
     let _lock = acquire_meta_lock(index_dir)?;
     let mut meta = ensure_schema_version(index_dir)?;
     let Some(matched) = meta.roots.iter().find(|r| same_root_path(r, root)).cloned() else {
-        bail!("目录 {} 不是已注册的索引根", root.display());
+        bail!(
+            "{}",
+            crate::tr!(
+                "目录 {} 不是已注册的索引根",
+                "{} is not a registered folder",
+                "{} n'est pas un dossier enregistré",
+                root.display(),
+            )
+        );
     };
     meta.set_options_for_root(&matched, opts);
     save_meta(index_dir, &meta)
@@ -1183,7 +1355,15 @@ pub(crate) fn remove_root_from_meta(index_dir: &Path, root: &Path) -> Result<()>
     let before = meta.roots.len();
     meta.roots.retain(|r| !same_root_path(r, root));
     if meta.roots.len() == before {
-        bail!("目录 {} 不是已注册的索引根", root.display());
+        bail!(
+            "{}",
+            crate::tr!(
+                "目录 {} 不是已注册的索引根",
+                "{} is not a registered folder",
+                "{} n'est pas un dossier enregistré",
+                root.display(),
+            )
+        );
     }
     meta.root_options
         .retain(|k, _| !same_root_path(Path::new(k), root));

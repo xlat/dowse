@@ -104,12 +104,26 @@ impl Searcher {
     /// 单趟同时拿到分页结果与精确匹配总数。
     pub fn recent_files(&self, opts: &RecentFilesOptions<'_>) -> Result<RecentFilesPage> {
         if opts.limit == 0 {
-            bail!("limit 必须大于 0");
+            bail!(
+                "{}",
+                crate::i18n::pick(
+                    "limit 必须大于 0",
+                    "limit must be greater than 0",
+                    "limit doit être supérieur à 0",
+                )
+            );
         }
         if let (Some(since), Some(until)) = (opts.since_unix_ms, opts.until_unix_ms)
             && since > until
         {
-            bail!("起始时间 ({since}) 不能晚于截止时间 ({until})");
+            bail!(
+                "{}",
+                crate::tr!(
+                    "起始时间 ({since}) 不能晚于截止时间 ({until})",
+                    "The start time ({since}) cannot be later than the end time ({until})",
+                    "La date de début ({since}) ne peut pas être postérieure à la date de fin ({until})",
+                )
+            );
         }
 
         let mut musts: Vec<(Occur, Box<dyn Query>)> = Vec::new();
@@ -144,7 +158,14 @@ impl Searcher {
                     ));
                 }
                 other => {
-                    bail!("未知的 kind 值 \"{other}\"，只支持 \"image\" / \"text\" / \"all\"")
+                    bail!(
+                        "{}",
+                        crate::tr!(
+                            "未知的 kind 值 \"{other}\"，只支持 \"image\" / \"text\" / \"all\"",
+                            "Unknown kind \"{other}\", use \"image\" / \"text\" / \"all\"",
+                            "kind inconnu \"{other}\", utilisez \"image\" / \"text\" / \"all\"",
+                        )
+                    )
                 }
             }
         }

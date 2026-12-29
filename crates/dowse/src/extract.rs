@@ -345,11 +345,13 @@ pub(crate) fn extract_text_with(path: &Path, rules: &IndexRules) -> Option<Strin
     if elapsed >= std::time::Duration::from_secs(3) {
         crate::diag::log_warn(
             "extract",
-            format!(
+            crate::tr!(
                 "单文件抽取耗时较长 ({}ms, {} bytes): {}",
+                "Slow text extraction ({}ms, {} bytes): {}",
+                "Extraction de texte lente ({} ms, {} octets) : {}",
                 elapsed.as_millis(),
                 meta.len(),
-                crate::display_path(&path.to_string_lossy())
+                crate::display_path(&path.to_string_lossy()),
             ),
         );
     }

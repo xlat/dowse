@@ -53,16 +53,26 @@ pub(crate) fn is_root_accessible(root: &Path) -> bool {
 pub fn reconcile(root: &Path, updater: &mut IndexUpdater) -> Result<ReconcileStats> {
     if !is_root_accessible(root) {
         anyhow::bail!(
-            "索引根目录当前离线或不可访问，已跳过对账以保护存量索引: {}",
-            root.display()
+            "{}",
+            crate::tr!(
+                "索引根目录当前离线或不可访问，已跳过对账以保护存量索引: {}",
+                "The folder is offline or not accessible. Sync was skipped to protect its indexed documents: {}",
+                "Le dossier est hors ligne ou inaccessible. Synchronisation ignorée pour protéger ses documents indexés : {}",
+                root.display(),
+            )
         );
     }
     let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let root = canonical_root.as_path();
     if !is_root_accessible(root) {
         anyhow::bail!(
-            "索引根目录当前离线或不可访问，已跳过对账以保护存量索引: {}",
-            root.display()
+            "{}",
+            crate::tr!(
+                "索引根目录当前离线或不可访问，已跳过对账以保护存量索引: {}",
+                "The folder is offline or not accessible. Sync was skipped to protect its indexed documents: {}",
+                "Le dossier est hors ligne ou inaccessible. Synchronisation ignorée pour protéger ses documents indexés : {}",
+                root.display(),
+            )
         );
     }
 
@@ -162,7 +172,11 @@ pub fn reconcile(root: &Path, updater: &mut IndexUpdater) -> Result<ReconcileSta
     if requeued_ocr {
         OcrQueue::for_index_dir(&index_dir)
             .save()
-            .context("保存启动对账补排的 OCR 队列状态失败")?;
+            .context(crate::i18n::pick(
+                "保存启动对账补排的 OCR 队列状态失败",
+                "Failed to save the OCR queue after the startup sync",
+                "Échec de la sauvegarde de la file OCR après la synchronisation de démarrage",
+            ))?;
     }
     remove_batch.extend(upsert_batch);
     if !remove_batch.is_empty() {
