@@ -22,6 +22,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Quit really quits**: The app now closes within a few seconds. It used to stay in memory until the startup sync was done, which could take minutes when whole drives are indexed. An interrupted sync resumes at the next start.
+
+- **Global shortcut on non-US keyboards**: The shortcut is now registered for the key that was pressed, whatever the keyboard layout, and shown with its real label. On a French keyboard, `Alt+²` now works; dowse used to register `Alt+ù` instead. Restart the app after changing keyboard layouts.
+
 - **Upgrade rebuilds no longer lose folders**: All folders are now rebuilt into one new index that replaces the old one only when complete. Quitting midway keeps the full folder list, and folders on disconnected drives stay registered with their options.
 
 ## [1.5.2] - 2026-12-24
