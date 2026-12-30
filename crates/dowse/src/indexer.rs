@@ -16,7 +16,7 @@ use walkdir::WalkDir;
 
 use crate::cursor::{UsnCursor, VolumeKey};
 use crate::extract::{extract_text_with, is_extractable_with};
-use crate::media::{media_kind, parent_dirs_text};
+use crate::media::{media_content, media_kind};
 use crate::meta::{
     IndexMeta, SCHEMA_VERSION, cleanup_stale_generations, generation_dir, save_meta,
 };
@@ -477,11 +477,11 @@ pub(crate) fn add_file_document_unchecked_storage(
     }
 
     if let Some(kind) = media_kind(path, rules) {
-        // 视频/音频不读内容，所以不受体积上限约束。
+        // 视频/音频只收录名字和内嵌字幕，不整个读进来，所以不受体积上限约束。
         let Some((mtime, size)) = file_stat(path).filter(|(_, size)| *size > 0) else {
             return Ok(AddOutcome::Skipped);
         };
-        let content = parent_dirs_text(path);
+        let content = media_content(path);
         add_document_with_kind(writer, fields, path, mtime, size, kind, &content)?;
         return Ok(AddOutcome::Indexed);
     }

@@ -15,8 +15,11 @@ use tantivy::{ReloadPolicy, TantivyDocument};
 
 use crate::events::{PendingChange, PendingOp};
 use crate::extract::is_extractable_with;
-use crate::indexer::{file_stat, walk_index_files_under_root_with_ignore};
-use crate::media::media_kind;
+use crate::indexer::{
+    IndexProgress, IndexStage, SCAN_PROGRESS_INTERVAL, file_stat,
+    walk_index_files_under_root_with_ignore,
+};
+use crate::media::{media_kind, subtitles_never_read};
 use crate::ocr::{is_image, is_pdf};
 use crate::ocr_queue::OcrQueue;
 use crate::updater::IndexUpdater;
@@ -52,6 +55,16 @@ pub(crate) fn is_root_accessible(root: &Path) -> bool {
 /// 完全独立的只读 reader，对账进行时索引照常可搜、不会被锁死（旧数据可搜好过不可搜）。
 /// 宿主应把本函数放后台线程、在挂上实时监听之前先跑一遍。
 pub fn reconcile(root: &Path, updater: &mut IndexUpdater) -> Result<ReconcileStats> {
+    reconcile_with_progress(root, updater, |_| {})
+}
+
+/// 同 [`reconcile`]，多一个进度回调：比对阶段报 `Scanning`（已比对的文件数，总数未知），
+/// 有差异要落地时报 `Indexing`（差异总数已知），最后报一次 `Committing`。
+pub fn reconcile_with_progress(
+    root: &Path,
+    updater: &mut IndexUpdater,
+    mut on_progress: impl FnMut(IndexProgress),
+) -> Result<ReconcileStats> {
     if !is_root_accessible(root) {
         anyhow::bail!(
             "{}",
@@ -77,6 +90,14 @@ pub fn reconcile(root: &Path, updater: &mut IndexUpdater) -> Result<ReconcileSta
         );
     }
 
+    let scanning = |processed: usize, path: PathBuf| IndexProgress {
+        stage: IndexStage::Scanning,
+        processed,
+        total: None,
+        path,
+    };
+    on_progress(scanning(0, root.to_path_buf()));
+
     // 1. 快照索引里 root 下每篇文档的 (mtime, size)
     let indexed = snapshot_indexed(updater, root)?;
 
@@ -98,6 +119,7 @@ pub fn reconcile(root: &Path, updater: &mut IndexUpdater) -> Result<ReconcileSta
     let storage_filter = crate::storage::StorageFilter::new(&index_dir);
     let check_storage = storage_filter.overlaps_root(root);
     let mut requeued_ocr = false;
+    let mut compared = 0usize;
     for path in
         walk_index_files_under_root_with_ignore(root, root, rules.clone(), respect_gitignore)
             .filter(|p| !check_storage || !storage_filter.is_artifact(p))
@@ -109,6 +131,10 @@ pub fn reconcile(root: &Path, updater: &mut IndexUpdater) -> Result<ReconcileSta
                     || media_kind(p, &rules).is_some()
             })
     {
+        compared += 1;
+        if compared.is_multiple_of(SCAN_PROGRESS_INTERVAL) {
+            on_progress(scanning(compared, path.clone()));
+        }
         let Some((mtime, size)) = file_stat(&path) else {
             continue;
         };
@@ -142,7 +168,11 @@ pub fn reconcile(root: &Path, updater: &mut IndexUpdater) -> Result<ReconcileSta
                     continue;
                 }
                 seen.insert(norm_key);
-                if snap.mtime != mtime || snap.size != size || snap.stored_path != path {
+                if snap.mtime != mtime
+                    || snap.size != size
+                    || snap.stored_path != path
+                    || snap.subtitles_never_read
+                {
                     upsert_batch.push(PendingChange {
                         path,
                         op: PendingOp::Upsert,
@@ -187,7 +217,7 @@ pub fn reconcile(root: &Path, updater: &mut IndexUpdater) -> Result<ReconcileSta
     }
     remove_batch.extend(upsert_batch);
     if !remove_batch.is_empty() {
-        updater.apply(&remove_batch)?;
+        updater.apply_with_progress(&remove_batch, on_progress)?;
     }
     Ok(stats)
 }
@@ -249,6 +279,8 @@ struct IndexedDocSnap {
     mtime: i64,
     size: u64,
     content_blank: bool,
+    /// 旧版本只按名字收录的视频，字幕还没读过，要重新收录一次。
+    subtitles_never_read: bool,
 }
 
 /// 读出索引里 root 前缀下所有文档的 (规范化 path -> (原始存储 path, mtime, size, content_blank))。
@@ -291,6 +323,13 @@ fn snapshot_indexed(
         } else {
             false
         };
+        let text = |field| {
+            doc.get_first(field)
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+        };
+        let subtitles_never_read =
+            subtitles_never_read(&pbuf, text(fields.kind), text(fields.content));
         let norm_key = crate::meta::normalize_path_key(&pbuf);
         map.insert(
             norm_key,
@@ -299,6 +338,7 @@ fn snapshot_indexed(
                 mtime,
                 size,
                 content_blank,
+                subtitles_never_read,
             },
         );
     }
@@ -309,6 +349,56 @@ fn snapshot_indexed(
 mod tests {
     use super::*;
     use tantivy::doc;
+
+    /// 旧版本收录的视频没读过字幕：文件没变也要重新收录一次，之后不再重复。
+    #[test]
+    fn reconcile_rereads_videos_indexed_before_subtitles_were_supported() -> Result<()> {
+        let index_dir = tempfile::tempdir()?;
+        let root = tempfile::Builder::new()
+            .prefix("dowse-reconcile-subs-")
+            .tempdir()?;
+        for name in ["film.mkv", "film.avi", "song.mp3"] {
+            std::fs::write(root.path().join(name), b"not a real container")?;
+        }
+        let root = root.path().canonicalize()?;
+        crate::rebuild_index(index_dir.path(), &root)?;
+
+        let mut updater = IndexUpdater::open(index_dir.path())?;
+        assert_eq!(reconcile(&root, &mut updater)?, ReconcileStats::default());
+        drop(updater);
+
+        let video = root.join("film.mkv");
+        let path = video.to_string_lossy().into_owned();
+        let (mtime, size) = file_stat(&video).unwrap();
+        {
+            let index =
+                tantivy::Index::open_in_dir(crate::meta::active_tantivy_dir(index_dir.path())?)?;
+            crate::register_tokenizers(&index);
+            let (_, fields) = crate::build_schema();
+            let mut writer = index.writer::<TantivyDocument>(15 * 1024 * 1024)?;
+            writer.delete_term(tantivy::Term::from_field_text(fields.path, &path));
+            writer.add_document(doc!(
+                fields.path => path,
+                fields.content => "parent",
+                fields.mtime => mtime,
+                fields.size => size,
+                fields.kind => "video",
+            ))?;
+            writer.commit()?;
+        }
+
+        let mut updater = IndexUpdater::open(index_dir.path())?;
+        let mut last = None;
+        let stats = reconcile_with_progress(&root, &mut updater, |p| last = Some(p))?;
+        assert_eq!((stats.added, stats.modified, stats.removed), (0, 1, 0));
+        let last = last.unwrap();
+        assert_eq!(
+            (last.stage, last.processed, last.total),
+            (IndexStage::Committing, 1, Some(1))
+        );
+        assert_eq!(reconcile(&root, &mut updater)?, ReconcileStats::default());
+        Ok(())
+    }
 
     #[test]
     fn reconcile_purges_legacy_indexed_sensitive_paths() -> Result<()> {

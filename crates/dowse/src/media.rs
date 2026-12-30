@@ -1,6 +1,6 @@
-//! 视频 / 音频文件：只按名字收录，不读内容。
+//! 视频 / 音频文件：按名字收录，视频另外收录内嵌的文本字幕（见 [`crate::subtitles`]）。
 //!
-//! 正文字段放最近两级父目录名（如 `videos\road-trip`），因为媒体文件常常
+//! 正文字段第一行放最近两级父目录名（如 `videos\road-trip`），因为媒体文件常常
 //! 靠目录归类：专辑、歌手、剧集名往往只出现在目录上，文件名里没有。
 
 use std::path::{Component, Path};
@@ -27,8 +27,30 @@ pub(crate) fn media_kind(path: &Path, rules: &IndexRules) -> Option<&'static str
     }
 }
 
+/// 媒体文件写进索引的正文：父目录名，加上内嵌字幕。
+///
+/// 会尝试读字幕的容器，正文里**一定**有换行（没有字幕也有），对账靠它认出旧版本
+/// 只按名字收录、还没读过字幕的视频，见 [`subtitles_never_read`]。
+pub(crate) fn media_content(path: &Path) -> String {
+    let dirs = parent_dirs_text(path);
+    // 云端占位文件不碰：读它会把整个视频下载回来。
+    if !crate::subtitles::may_have_subtitles(path) || crate::cloud::is_cloud_placeholder_path(path)
+    {
+        return dirs;
+    }
+    format!("{dirs}\n{}", crate::subtitles::extract(path))
+}
+
+/// 索引里这个视频的正文是不是由不读字幕的旧版本写下的，需要重新收录一次。
+pub(crate) fn subtitles_never_read(path: &Path, kind: &str, content: &str) -> bool {
+    kind == "video"
+        && !content.contains('\n')
+        && crate::subtitles::may_have_subtitles(path)
+        && !crate::cloud::is_cloud_placeholder_path(path)
+}
+
 /// 最近两级父目录名，不含盘符。直接放在盘根下的文件得到空串。
-pub(crate) fn parent_dirs_text(path: &Path) -> String {
+fn parent_dirs_text(path: &Path) -> String {
     let mut names: Vec<_> = path
         .parent()
         .into_iter()

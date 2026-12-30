@@ -12,7 +12,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **`dowse roots rebuild`**: Rebuilds every registered folder in one pass, keeping per-folder options. Use it after an index upgrade.
 
-- **Video and audio files in search**: Videos (`mp4`, `mkv`, `webm`…) and audio files (`mp3`, `flac`, `opus`…) can now be found by file name and by the names of their two closest folders. Their contents and tags are not read, so there is no size limit. The app has new **Videos** and **Audio** filters, and MCP `recent_files` accepts `kind="video"` / `"audio"`. No rebuild is needed: existing folders are completed by the startup sync, or by `dowse roots reconcile` (required when dowse runs as administrator). To leave these files out, add their extensions to the excluded extensions.
+- **Video and audio files in search**: Videos (`mp4`, `mkv`, `webm`…) and audio files (`mp3`, `flac`, `opus`…) can now be found by file name and by the names of their two closest folders. Audio and picture data and tags are not read, so there is no size limit. The app has new **Videos** and **Audio** filters, and MCP `recent_files` accepts `kind="video"` / `"audio"`. No rebuild is needed: existing folders are completed by the startup sync, or by `dowse roots reconcile` (required when dowse runs as administrator). To leave these files out, add their extensions to the excluded extensions.
+
+- **Subtitles embedded in videos**: Text subtitles inside `mkv`, `webm`, `mp4`, `m4v` and `mov` files (SubRip, ASS/SSA, WebVTT, `mov_text`; all languages) are now searchable. ffmpeg is not needed. Image-based subtitles (PGS, VobSub) and separate subtitle files are not read. Videos indexed before this change are read once by the next full sync; run `dowse roots reconcile` if dowse runs as administrator.
+
+- **Progress in the CLI**: `inspect`, `index`, `add`, `roots reconcile`, `roots rebuild`, `roots set --reconcile`, `roots remove` and OCR now show a live line with the count, percentage, elapsed and remaining time and current file. It is only drawn in a terminal, on stderr, so redirected output and `--json` are unaffected. When the CLI stops OCR at its 60-second limit, it now says how many images are left.
 
 - **CLI in English and French**: Messages, errors, logs and `--help` are now available in English and French as well as Chinese. The CLI follows the Windows display language (English when it is neither Chinese nor French); override it with `--lang en|fr|zh` or the `DOWSE_LANG` environment variable. The desktop app and the text returned by MCP tools are unchanged.
 

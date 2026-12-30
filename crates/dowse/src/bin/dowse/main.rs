@@ -1,5 +1,6 @@
 mod cli_lang;
 mod mcp;
+mod progress;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,14 +10,17 @@ use anyhow::{Context, Result};
 use clap::{ArgAction, CommandFactory, FromArgMatches, Parser, Subcommand};
 use dowse::i18n::{Lang, lang, pick, set_lang};
 use dowse::{
-    DEFAULT_WORKERS, IndexRules, IndexStage, IndexUpdater, InspectOptions, OcrPipeline,
-    RootOptions, RulePreset, SearchFilters, Searcher, SortMode, WatchProgress, builtin_presets,
-    display_path, drain_ocr_queue, export_preset_to_file, find_builtin_preset,
-    index_root_incremental_with_options_and_progress, index_status, inspect_dir,
+    DEFAULT_WORKERS, IndexRules, IndexUpdater, InspectOptions, OcrPipeline, RootOptions,
+    RulePreset, SearchFilters, Searcher, SortMode, WatchProgress, builtin_presets, display_path,
+    drain_ocr_queue_with_progress, export_preset_to_file, find_builtin_preset,
+    index_root_incremental_with_options_and_progress, index_status, inspect_dir_with_progress,
     load_preset_from_file, load_rules, merge_rules, rebuild_all_roots_with_progress,
-    rebuild_index_with_options_and_progress, reconcile, reconcile_orphans, registered_roots,
-    remove_root, root_options_for, save_rules, set_root_options, tr, watch_roots_auto,
+    rebuild_index_with_options_and_progress, reconcile_orphans, reconcile_with_progress,
+    registered_roots, remove_root, root_options_for, save_rules, set_root_options, tr,
+    watch_roots_auto,
 };
+
+use progress::Progress;
 use rmcp::ServiceExt;
 use rmcp::transport::stdio;
 
@@ -605,40 +609,13 @@ fn main() -> Result<()> {
                     )
                 );
             }
-            // 核心层已经把回调频率降到每 PROGRESS_INTERVAL(50) 个文件一次，
-            // 这里再降频到每千个文件（是 50 的整数倍）打一行，避免大目录把
-            // 终端刷屏。
-            let stats =
-                rebuild_index_with_options_and_progress(&idx_dir, &dir, root_opts, |progress| {
-                    if progress.stage == IndexStage::Indexing
-                        && progress.processed > 0
-                        && progress.processed.is_multiple_of(1000)
-                    {
-                        if let Some(total) = progress.total {
-                            println!(
-                                "{}",
-                                tr!(
-                                    "  已处理 {}/{} 个文件…",
-                                    "  Processed {}/{} files…",
-                                    "  {}/{} fichiers traités…",
-                                    progress.processed,
-                                    total,
-                                )
-                            );
-                        } else {
-                            println!(
-                                "{}",
-                                tr!(
-                                    "  已处理 {} 个文件…",
-                                    "  Processed {} files…",
-                                    "  {} fichiers traités…",
-                                    progress.processed,
-                                )
-                            );
-                        }
-                    }
-                })
-                .map_err(annotate_if_writer_lock_busy)?;
+            let progress =
+                Progress::start(pick("扫描文件", "Scanning files", "Recherche des fichiers"));
+            let stats = rebuild_index_with_options_and_progress(&idx_dir, &dir, root_opts, |p| {
+                progress.on_index(p)
+            })
+            .map_err(annotate_if_writer_lock_busy)?;
+            drop(progress);
             if stats.skipped_oversize > 0 {
                 println!(
                     "{}",
@@ -670,9 +647,7 @@ fn main() -> Result<()> {
             // 命令，用户期望它退出时索引就是完整状态，而不是留一堆图片"回头再说"
             // （常驻的托盘程序不需要这一步，图片交给后台 worker 池慢慢消化）。
             if root_opts.effective_ocr_enabled() {
-                let ocr_stats = drain_ocr_queue(&idx_dir, DEFAULT_WORKERS)
-                    .map_err(annotate_if_writer_lock_busy)?;
-                print_ocr_stats(ocr_stats);
+                run_ocr(&idx_dir)?;
             }
         }
         Command::Search {
@@ -834,43 +809,15 @@ fn add_root_cmd(dir: PathBuf, root_opts: Option<RootOptions>) -> Result<()> {
     // 补扫复用一个现开的写入端；下面 drain_ocr_queue 会自己开一个写入端，一个索引
     // 同一时刻只能有一个 IndexWriter，所以补扫用完必须先 drop 掉再去跑 OCR。
     let mut updater = open_cli_updater(&index)?;
-    // 核心层回调已降频到每 PROGRESS_INTERVAL(50) 个文件一次，这里再降到每千个
-    // （50 的整数倍）打一行，跟 `dowse index` 一样避免大目录刷屏。
+    let progress = Progress::start(pick("扫描文件", "Scanning files", "Recherche des fichiers"));
     let stats = index_root_incremental_with_options_and_progress(
         &index,
         &dir,
         root_opts,
         &mut updater,
-        |progress| {
-            if progress.stage == IndexStage::Indexing
-                && progress.processed > 0
-                && progress.processed.is_multiple_of(1000)
-            {
-                if let Some(total) = progress.total {
-                    println!(
-                        "{}",
-                        tr!(
-                            "  已处理 {}/{} 个文件…",
-                            "  Processed {}/{} files…",
-                            "  {}/{} fichiers traités…",
-                            progress.processed,
-                            total,
-                        )
-                    );
-                } else {
-                    println!(
-                        "{}",
-                        tr!(
-                            "  已处理 {} 个文件…",
-                            "  Processed {} files…",
-                            "  {} fichiers traités…",
-                            progress.processed,
-                        )
-                    );
-                }
-            }
-        },
+        |p| progress.on_index(p),
     )?;
+    drop(progress);
     drop(updater);
 
     if stats.skipped_oversize > 0 {
@@ -905,10 +852,21 @@ fn add_root_cmd(dir: PathBuf, root_opts: Option<RootOptions>) -> Result<()> {
         .map(|o| o.effective_ocr_enabled())
         .unwrap_or(true);
     if effective_ocr {
-        let ocr_stats =
-            drain_ocr_queue(&index, DEFAULT_WORKERS).map_err(annotate_if_writer_lock_busy)?;
-        print_ocr_stats(ocr_stats);
+        run_ocr(&index)?;
     }
+    Ok(())
+}
+
+/// 同步跑完 OCR 队列（带进度）并打印结果。
+fn run_ocr(index: &Path) -> Result<()> {
+    let label = pick("OCR 识别图片", "OCR on images", "OCR des images");
+    let progress = Progress::start(label);
+    let stats = drain_ocr_queue_with_progress(index, DEFAULT_WORKERS, |done, total| {
+        progress.set(label, done, Some(total), Path::new(""));
+    })
+    .map_err(annotate_if_writer_lock_busy)?;
+    drop(progress);
+    print_ocr_stats(stats);
     Ok(())
 }
 
@@ -941,6 +899,17 @@ fn print_ocr_stats(ocr_stats: dowse::OcrDrainStats) {
                 "OCR done: {} images recognized",
                 "OCR terminé : {} images reconnues",
                 ocr_stats.processed,
+            )
+        );
+    }
+    if ocr_stats.remaining > 0 {
+        println!(
+            "{}",
+            tr!(
+                "还有 {} 张图片待识别，由桌面应用或 `dowse watch` 在后台继续处理。",
+                "{} images are still waiting for OCR. The desktop app or `dowse watch` will process them in the background.",
+                "{} images attendent encore l'OCR. L'application ou `dowse watch` les traitera en arrière-plan.",
+                ocr_stats.remaining,
             )
         );
     }
@@ -1104,7 +1073,9 @@ fn inspect_cmd(
 ) -> Result<()> {
     let idx = index_dir()?;
     let rules = load_rules(&idx);
-    let report = inspect_dir(
+    let label = pick("体检目录", "Inspecting", "Inspection");
+    let progress = Progress::start(label);
+    let report = inspect_dir_with_progress(
         &dir,
         &rules,
         &InspectOptions {
@@ -1112,7 +1083,9 @@ fn inspect_cmd(
             ocr_enabled: ocr,
             top_n: top,
         },
+        |scanned, path| progress.set(label, scanned, None, path),
     )?;
+    drop(progress);
     if json {
         println!("{}", serde_json::to_string_pretty(&report)?);
         return Ok(());
@@ -1197,9 +1170,9 @@ fn inspect_cmd(
     println!(
         "{}",
         tr!(
-            "  视频/音频(仅名称): {} 个 ({})",
-            "  Videos/audio (names only): {} ({})",
-            "  Vidéos/audio (noms seulement) : {} ({})",
+            "  视频/音频(名称和字幕): {} 个 ({})",
+            "  Videos/audio (names and subtitles): {} ({})",
+            "  Vidéos/audio (noms et sous-titres) : {} ({})",
             report.media_files,
             human_bytes(report.media_bytes),
         )
@@ -1344,6 +1317,16 @@ fn inspect_cmd(
 }
 
 /// `dowse roots`：查看或设置各已注册根目录的 `.gitignore` / OCR 开关。
+/// 对账一个根目录，带进度显示。
+fn reconcile_root(root: &Path, updater: &mut IndexUpdater) -> Result<dowse::ReconcileStats> {
+    let progress = Progress::start(pick(
+        "检查索引",
+        "Checking the index",
+        "Vérification de l'index",
+    ));
+    reconcile_with_progress(root, updater, |p| progress.on_index(p))
+}
+
 fn roots_cmd(action: RootsAction) -> Result<()> {
     let dir = index_dir()?;
     match action {
@@ -1435,7 +1418,7 @@ fn roots_cmd(action: RootsAction) -> Result<()> {
             );
             if run_reconcile {
                 let mut updater = open_cli_updater(&dir)?;
-                let stats = reconcile(&matched, &mut updater)?;
+                let stats = reconcile_root(&matched, &mut updater)?;
                 println!(
                     "{}",
                     tr!(
@@ -1478,7 +1461,13 @@ fn roots_cmd(action: RootsAction) -> Result<()> {
                     )
                 })?;
             let mut updater = open_cli_updater(&dir)?;
+            let progress = Progress::start(pick(
+                "移除目录",
+                "Removing the folder",
+                "Retrait du dossier",
+            ));
             let stats = remove_root(&dir, &matched, &mut updater)?;
+            drop(progress);
             println!(
                 "{}",
                 tr!(
@@ -1491,25 +1480,11 @@ fn roots_cmd(action: RootsAction) -> Result<()> {
             );
         }
         RootsAction::Rebuild => {
-            let result = rebuild_all_roots_with_progress(&dir, None, |progress| {
-                if progress.stage == IndexStage::Indexing
-                    && progress.processed > 0
-                    && progress.processed.is_multiple_of(1000)
-                    && let Some(total) = progress.total
-                {
-                    println!(
-                        "{}",
-                        tr!(
-                            "  已处理 {}/{} 个文件…",
-                            "  Processed {}/{} files…",
-                            "  {}/{} fichiers traités…",
-                            progress.processed,
-                            total,
-                        )
-                    );
-                }
-            })
-            .map_err(annotate_if_writer_lock_busy)?;
+            let progress =
+                Progress::start(pick("扫描文件", "Scanning files", "Recherche des fichiers"));
+            let result = rebuild_all_roots_with_progress(&dir, None, |p| progress.on_index(p))
+                .map_err(annotate_if_writer_lock_busy)?;
+            drop(progress);
             for root in &result.offline_roots {
                 eprintln!(
                     "{}",
@@ -1539,9 +1514,7 @@ fn roots_cmd(action: RootsAction) -> Result<()> {
                 .iter()
                 .any(|root| root_options_for(&dir, root).is_ok_and(|o| o.effective_ocr_enabled()));
             if any_ocr {
-                let ocr_stats =
-                    drain_ocr_queue(&dir, DEFAULT_WORKERS).map_err(annotate_if_writer_lock_busy)?;
-                print_ocr_stats(ocr_stats);
+                run_ocr(&dir)?;
             }
         }
         RootsAction::Reconcile { dir: target } => {
@@ -1564,7 +1537,7 @@ fn roots_cmd(action: RootsAction) -> Result<()> {
                             target.display(),
                         )
                     })?;
-                let stats = reconcile(&matched, &mut updater)?;
+                let stats = reconcile_root(&matched, &mut updater)?;
                 println!(
                     "{}",
                     tr!(
@@ -1578,7 +1551,14 @@ fn roots_cmd(action: RootsAction) -> Result<()> {
                     )
                 );
             } else {
-                if let Err(err) = reconcile_orphans(&roots, &mut updater) {
+                let progress = Progress::start(pick(
+                    "检查索引",
+                    "Checking the index",
+                    "Vérification de l'index",
+                ));
+                let orphans = reconcile_orphans(&roots, &mut updater);
+                drop(progress);
+                if let Err(err) = orphans {
                     eprintln!(
                         "{}",
                         tr!(
@@ -1606,7 +1586,7 @@ fn roots_cmd(action: RootsAction) -> Result<()> {
                         );
                         continue;
                     }
-                    match reconcile(root, &mut updater) {
+                    match reconcile_root(root, &mut updater) {
                         Ok(stats) => {
                             total_added += stats.added;
                             total_modified += stats.modified;
