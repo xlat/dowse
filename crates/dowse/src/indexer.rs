@@ -899,6 +899,8 @@ struct RootPlan {
     path: PathBuf,
     opts: crate::meta::RootOptions,
     online: bool,
+    /// 所在卷的标识；离线根沿用之前记下的。
+    volume: Option<String>,
 }
 
 /// 从零重建**全部**已注册根，用于 schema 升级或代际损坏后的恢复。
@@ -931,13 +933,18 @@ pub fn rebuild_all_roots_with_progress(
         })?;
         if let Some(existing) = roots
             .iter_mut()
-            .find(|(root, _)| crate::meta::same_root_path(root, &path))
+            .find(|root| crate::meta::same_root_path(&root.path, &path))
         {
-            existing.1 = opts.unwrap_or(existing.1);
+            crate::drives::ensure_same_drive(index_dir, &path)?;
+            existing.opts = opts.unwrap_or(existing.opts);
         } else {
-            let registered: Vec<PathBuf> = roots.iter().map(|(root, _)| root.clone()).collect();
+            let registered: Vec<PathBuf> = roots.iter().map(|root| root.path.clone()).collect();
             crate::meta::assert_no_root_nesting(&registered, &path)?;
-            roots.push((path, opts.unwrap_or_default()));
+            roots.push(crate::meta::RecoverableRoot {
+                path,
+                opts: opts.unwrap_or_default(),
+                volume: None,
+            });
         }
     }
     if roots.is_empty() {
@@ -953,16 +960,25 @@ pub fn rebuild_all_roots_with_progress(
 
     let plans: Vec<RootPlan> = roots
         .into_iter()
-        .map(|(root, opts)| {
-            let online = root.is_dir();
-            RootPlan {
-                path: if online {
-                    root.canonicalize().unwrap_or(root)
-                } else {
-                    root
-                },
-                opts,
-                online,
+        .map(|root| {
+            let online = root.path.is_dir()
+                && crate::volume::volume_presence(&root.path, root.volume.as_deref())
+                    == crate::volume::VolumePresence::Here;
+            if online {
+                let path = root.path.canonicalize().unwrap_or(root.path);
+                RootPlan {
+                    volume: crate::volume::volume_id(&path),
+                    path,
+                    opts: root.opts,
+                    online,
+                }
+            } else {
+                RootPlan {
+                    path: root.path,
+                    opts: root.opts,
+                    online,
+                    volume: root.volume,
+                }
             }
         })
         .collect();
@@ -1005,6 +1021,7 @@ fn rebuild_index_inner(
         .canonicalize()
         .unwrap_or_else(|_| target_dir.to_path_buf());
     let plan = RootPlan {
+        volume: crate::volume::volume_id(&canonical_target),
         path: canonical_target,
         opts: root_opts,
         online: true,
@@ -1289,9 +1306,11 @@ fn finish_rebuild(
         usn_cursors,
         active_generation: Some(gen_id.to_string()),
         root_options: HashMap::new(),
+        root_volumes: HashMap::new(),
     };
     for plan in plans {
         meta.set_options_for_root(&plan.path, plan.opts);
+        meta.set_volume_of_root(&plan.path, plan.volume.clone());
     }
 
     // 耐久性顺序不变量（RED-IDX-05）：
@@ -1884,6 +1903,7 @@ mod tests {
                 usn_cursors: HashMap::new(),
                 active_generation: None,
                 root_options: HashMap::new(),
+                root_volumes: Default::default(),
             },
         )?;
 

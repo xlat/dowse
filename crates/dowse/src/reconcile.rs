@@ -64,30 +64,11 @@ pub fn reconcile_with_progress(
     updater: &mut IndexUpdater,
     mut on_progress: impl FnMut(IndexProgress),
 ) -> Result<ReconcileStats> {
-    if !is_root_accessible(root) {
-        anyhow::bail!(
-            "{}",
-            crate::tr!(
-                "索引根目录当前离线或不可访问，已跳过对账以保护存量索引: {}",
-                "The folder is offline or not accessible. Sync was skipped to protect its indexed documents: {}",
-                "Le dossier est hors ligne ou inaccessible. Synchronisation ignorée pour protéger ses documents indexés : {}",
-                root.display(),
-            )
-        );
-    }
+    let index_dir = updater.index_dir().to_path_buf();
+    crate::drives::ensure_root_online(&index_dir, root)?;
     let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let root = canonical_root.as_path();
-    if !is_root_accessible(root) {
-        anyhow::bail!(
-            "{}",
-            crate::tr!(
-                "索引根目录当前离线或不可访问，已跳过对账以保护存量索引: {}",
-                "The folder is offline or not accessible. Sync was skipped to protect its indexed documents: {}",
-                "Le dossier est hors ligne ou inaccessible. Synchronisation ignorée pour protéger ses documents indexés : {}",
-                root.display(),
-            )
-        );
-    }
+    crate::drives::ensure_root_online(&index_dir, root)?;
 
     let scanning = |processed: usize, path: PathBuf| IndexProgress {
         stage: IndexStage::Scanning,
@@ -110,7 +91,6 @@ pub fn reconcile_with_progress(
     // "磁盘文件本身有没有变化"；若 (mtime,size) 未变、但索引里正文仍为空白占位且不在
     // `OcrQueue::pending` / `processed(Ok)` 中（例如升级自旧版抽到空字符串的扫描件 PDF、
     // 或队列文件丢失），顺手静默补排进 OCR 队列，既不误删也不死循环重复重建。
-    let index_dir = updater.index_dir().to_path_buf();
     let rules = std::sync::Arc::new(crate::rules::load_rules(&index_dir));
     let root_opts = crate::meta::root_options_for(&index_dir, root).unwrap_or_default();
     let respect_gitignore = root_opts.effective_respect_gitignore(&rules);
@@ -191,6 +171,11 @@ pub fn reconcile_with_progress(
         }
     }
 
+    // 扫盘途中盘被拔掉时，没扫到的文件并不是被删了。
+    if crate::drives::ensure_root_online(&index_dir, root).is_err() {
+        return Err(crate::drives::drive_lost(root));
+    }
+
     // 3. 索引里有、扫盘没见到（含被新敏感凭据防火墙/新排除规则/ignore 文件拦截的旧遗留条目） → 删除
     for (norm_key, snap) in &indexed {
         if !seen.contains(norm_key) {
@@ -219,6 +204,7 @@ pub fn reconcile_with_progress(
         updater.apply_with_progress(&remove_batch, on_progress)?;
     }
     updater.drop_unused_contents()?;
+    crate::meta::remember_volumes(&index_dir, &[root.to_path_buf()])?;
     Ok(stats)
 }
 

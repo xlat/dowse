@@ -276,7 +276,8 @@ impl IndexUpdater {
         mut on_progress: impl FnMut(IndexProgress),
     ) -> Result<BatchOutcome> {
         self.commit_with_retry(|this| {
-            let mut roots = crate::meta::registered_roots(&this.index_dir)?
+            let registered = crate::meta::registered_roots(&this.index_dir)?;
+            let mut roots = registered
                 .iter()
                 .map(|root| crate::meta::best_effort_normalize(root))
                 .collect::<Vec<_>>();
@@ -319,7 +320,20 @@ impl IndexUpdater {
                 .iter()
                 .any(|change| matches!(change.op, PendingOp::UpsertTree)))
             .then_some(batch.len());
+            let unreachable = crate::drives::unreachable_roots(&this.index_dir);
             for change in batch {
+                if crate::drives::is_under_any(&change.path, &unreachable)
+                    || (change.op == PendingOp::RemoveTree
+                        && registered.contains(&change.path)
+                        && crate::reconcile::is_root_accessible(&change.path))
+                {
+                    // 盘不在，或者拔下后又插回来了：文件并没有被删除。
+                    outcome.skipped += 1;
+                    if total.is_some() {
+                        processed += 1;
+                    }
+                    continue;
+                }
                 if total.is_some() && processed.is_multiple_of(PROGRESS_INTERVAL) {
                     on_progress(IndexProgress {
                         stage: IndexStage::Indexing,
@@ -458,6 +472,11 @@ impl IndexUpdater {
                     processed += 1;
                 }
             }
+            this.ensure_drives_still_there(&unreachable, |root| {
+                batch
+                    .iter()
+                    .any(|change| crate::meta::path_is_same_or_inside(&change.path, root))
+            })?;
             if processed > 0 {
                 on_progress(IndexProgress {
                     stage: IndexStage::Committing,
@@ -498,6 +517,23 @@ impl IndexUpdater {
             )?;
             Ok(outcome)
         })
+    }
+
+    /// 提交前再核对一次：处理途中有盘断开（开始时不在 `known_missing` 里），就丢弃这一批
+    /// 已暂存的写入并报错。
+    fn ensure_drives_still_there(
+        &mut self,
+        known_missing: &[PathBuf],
+        touched: impl Fn(&Path) -> bool,
+    ) -> Result<()> {
+        let lost = crate::drives::unreachable_roots(&self.index_dir)
+            .into_iter()
+            .find(|root| !known_missing.contains(root) && touched(root));
+        if let Some(root) = lost {
+            self.reopen_writer()?;
+            return Err(crate::drives::drive_lost(&root));
+        }
+        Ok(())
     }
 
     /// 单个文件的先删后加，返回建文档结果（收录 / 跳过 / 因体积超限跳过），并在
@@ -731,6 +767,10 @@ impl IndexUpdater {
                         path: path.clone(),
                     });
                 }
+            }
+            if !crate::reconcile::is_root_accessible(root) {
+                this.reopen_writer()?;
+                return Err(crate::drives::drive_lost(root));
             }
             on_progress(IndexProgress {
                 stage: IndexStage::Committing,

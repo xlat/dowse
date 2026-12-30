@@ -10,14 +10,14 @@ use anyhow::{Context, Result};
 use clap::{ArgAction, CommandFactory, FromArgMatches, Parser, Subcommand};
 use dowse::i18n::{Lang, lang, pick, set_lang};
 use dowse::{
-    DEFAULT_WORKERS, IndexRules, IndexUpdater, InspectOptions, OcrPipeline, RootOptions,
-    RulePreset, SearchFilters, Searcher, SortMode, WatchProgress, builtin_presets, display_path,
-    drain_ocr_queue_with_progress, export_preset_to_file, find_builtin_preset,
+    DEFAULT_WORKERS, IndexRules, IndexUpdater, InspectOptions, OcrPipeline, PathAvailability,
+    RootOptions, RulePreset, SearchFilters, Searcher, SortMode, WatchProgress, builtin_presets,
+    display_path, drain_ocr_queue_with_progress, export_preset_to_file, find_builtin_preset,
     index_root_incremental_with_options_and_progress, index_status, inspect_dir_with_progress,
-    load_preset_from_file, load_rules, merge_rules, rebuild_all_roots_with_progress,
-    rebuild_index_with_options_and_progress, reconcile_orphans, reconcile_with_progress,
-    registered_roots, remove_root, root_options_for, save_rules, set_root_options, tr,
-    watch_roots_auto,
+    load_preset_from_file, load_rules, merge_rules, path_availability,
+    rebuild_all_roots_with_progress, rebuild_index_with_options_and_progress, reconcile_orphans,
+    reconcile_with_progress, registered_roots, remove_root, root_options_for, save_rules,
+    set_root_options, tr, watch_roots_auto,
 };
 
 use progress::Progress;
@@ -1573,17 +1573,28 @@ fn roots_cmd(action: RootsAction) -> Result<()> {
                 let mut total_removed = 0usize;
                 let mut skipped_missing = 0usize;
                 for root in &roots {
-                    if !root.exists() {
+                    let shown = display_path(&root.to_string_lossy());
+                    let skipped = match path_availability(&dir, root) {
+                        PathAvailability::Available => None,
+                        PathAvailability::DriveNotConnected => Some(tr!(
+                            "警告: 跳过 {shown}，所在磁盘未连接（索引保持不变）",
+                            "Warning: skipping {shown}, its drive is not connected (its index is kept)",
+                            "Avertissement : {shown} ignoré, son disque n'est pas connecté (son index est conservé)",
+                        )),
+                        PathAvailability::DifferentDrive => Some(tr!(
+                            "警告: 跳过 {shown}，这个盘符现在是另一个磁盘（索引保持不变）",
+                            "Warning: skipping {shown}, another drive now uses this drive letter (its index is kept)",
+                            "Avertissement : {shown} ignoré, un autre disque utilise maintenant cette lettre (son index est conservé)",
+                        )),
+                        PathAvailability::Missing => Some(tr!(
+                            "警告: 跳过不存在的根目录 {shown}（可用 `dowse roots remove` 移除）",
+                            "Warning: skipping missing folder {shown} (remove it with `dowse roots remove`)",
+                            "Avertissement : dossier introuvable ignoré {shown} (à retirer avec `dowse roots remove`)",
+                        )),
+                    };
+                    if let Some(warning) = skipped {
                         skipped_missing += 1;
-                        eprintln!(
-                            "{}",
-                            tr!(
-                                "警告: 跳过不存在的根目录 {}（可用 `dowse roots remove` 移除）",
-                                "Warning: skipping missing folder {} (remove it with `dowse roots remove`)",
-                                "Avertissement : dossier introuvable ignoré {} (à retirer avec `dowse roots remove`)",
-                                display_path(&root.to_string_lossy()),
-                            )
-                        );
+                        eprintln!("{warning}");
                         continue;
                     }
                     match reconcile_root(root, &mut updater) {
