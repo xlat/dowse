@@ -16,6 +16,7 @@ use walkdir::WalkDir;
 
 use crate::cursor::{UsnCursor, VolumeKey};
 use crate::extract::{extract_text_with, is_extractable_with};
+use crate::media::{media_kind, parent_dirs_text};
 use crate::meta::{
     IndexMeta, SCHEMA_VERSION, cleanup_stale_generations, generation_dir, save_meta,
 };
@@ -475,6 +476,16 @@ pub(crate) fn add_file_document_unchecked_storage(
         });
     }
 
+    if let Some(kind) = media_kind(path, rules) {
+        // 视频/音频不读内容，所以不受体积上限约束。
+        let Some((mtime, size)) = file_stat(path).filter(|(_, size)| *size > 0) else {
+            return Ok(AddOutcome::Skipped);
+        };
+        let content = parent_dirs_text(path);
+        add_document_with_kind(writer, fields, path, mtime, size, kind, &content)?;
+        return Ok(AddOutcome::Indexed);
+    }
+
     let Some(content) = extract_text_with(path, rules) else {
         // 抽不出文本可能只是不支持的格式/损坏，也可能是本应可抽取但体积超限。
         // 只对"本应可抽取的类型"再查一次体积，把超限跳过跟其它跳过区分开——
@@ -606,6 +617,20 @@ pub(crate) fn add_ocr_document_with_content(
     size: u64,
     content: &str,
 ) -> Result<()> {
+    let kind = if ocr::is_pdf(path) { "text" } else { "image" };
+    add_document_with_kind(writer, fields, path, mtime, size, kind, content)
+}
+
+/// 用现成的 `kind` 和正文写一篇文档，其余字段都从路径推出。
+fn add_document_with_kind(
+    writer: &IndexWriter,
+    fields: &Fields,
+    path: &Path,
+    mtime: i64,
+    size: u64,
+    kind: &str,
+    content: &str,
+) -> Result<()> {
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -614,7 +639,6 @@ pub(crate) fn add_ocr_document_with_content(
         .extension()
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();
-    let kind = if ocr::is_pdf(path) { "text" } else { "image" };
 
     // path_text：path 的分词镜像，值同 path，专供 `path:` 查询（见文本文档那处说明）。
     let path_str = path.to_string_lossy().into_owned();

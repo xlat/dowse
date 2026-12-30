@@ -1197,6 +1197,16 @@ fn inspect_cmd(
     println!(
         "{}",
         tr!(
+            "  视频/音频(仅名称): {} 个 ({})",
+            "  Videos/audio (names only): {} ({})",
+            "  Vidéos/audio (noms seulement) : {} ({})",
+            report.media_files,
+            human_bytes(report.media_bytes),
+        )
+    );
+    println!(
+        "{}",
+        tr!(
             "  粗估索引体积: ~{}  |  预估 OCR 耗时: ~{} s",
             "  Estimated index size: ~{}  |  Estimated OCR time: ~{} s",
             "  Taille estimée de l'index : ~{}  |  Durée estimée de l'OCR : ~{} s",

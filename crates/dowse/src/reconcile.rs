@@ -16,6 +16,7 @@ use tantivy::{ReloadPolicy, TantivyDocument};
 use crate::events::{PendingChange, PendingOp};
 use crate::extract::is_extractable_with;
 use crate::indexer::{file_stat, walk_index_files_under_root_with_ignore};
+use crate::media::media_kind;
 use crate::ocr::{is_image, is_pdf};
 use crate::ocr_queue::OcrQueue;
 use crate::updater::IndexUpdater;
@@ -102,7 +103,11 @@ pub fn reconcile(root: &Path, updater: &mut IndexUpdater) -> Result<ReconcileSta
             .filter(|p| !check_storage || !storage_filter.is_artifact(p))
             .filter(|p| !crate::secret_guard::is_sensitive_path(p))
             .filter(|p| !rules.is_path_ext_excluded(p))
-            .filter(|p| is_extractable_with(p, &rules) || (ocr_enabled && is_image(p)))
+            .filter(|p| {
+                is_extractable_with(p, &rules)
+                    || (ocr_enabled && is_image(p))
+                    || media_kind(p, &rules).is_some()
+            })
     {
         let Some((mtime, size)) = file_stat(&path) else {
             continue;
@@ -112,6 +117,8 @@ pub fn reconcile(root: &Path, updater: &mut IndexUpdater) -> Result<ReconcileSta
         }
         let max_bytes = if is_image(&path) {
             crate::ocr::MAX_IMAGE_BYTES
+        } else if media_kind(&path, &rules).is_some() {
+            u64::MAX
         } else {
             crate::extract::max_bytes_for_path(&path, &rules)
         };

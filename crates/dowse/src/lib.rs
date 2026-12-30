@@ -85,6 +85,7 @@ pub mod i18n;
 mod ignore_rules;
 mod indexer;
 mod inspect;
+mod media;
 mod meta;
 #[cfg(windows)]
 mod mft;

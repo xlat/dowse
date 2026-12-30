@@ -24,6 +24,8 @@ interface Strings {
 	filterDoc: string;
 	filterCode: string;
 	filterImage: string;
+	filterVideo: string;
+	filterAudio: string;
 	filterIdleLabel: string;
 	// 排序下拉
 	sortRelevance: string;
@@ -158,6 +160,7 @@ interface Strings {
 	fiCatText: (n: string) => string;
 	fiCatDoc: (n: string) => string;
 	fiCatImage: (n: string) => string;
+	fiCatMedia: (n: string) => string;
 	fiSkippedNote: (n: string) => string;
 	fiSkippedSecretNote: (n: string) => string;
 	fiTimeHeading: string;
@@ -378,6 +381,8 @@ const zh: Strings = {
 	filterDoc: '文档',
 	filterCode: '代码',
 	filterImage: '图片',
+	filterVideo: '视频',
+	filterAudio: '音频',
 	filterIdleLabel: '全部类型',
 	sortRelevance: '相关性',
 	sortNewest: '最新优先',
@@ -502,6 +507,7 @@ const zh: Strings = {
 	fiCatText: (n) => `文档与代码 ${n}`,
 	fiCatDoc: (n) => `Office / PDF ${n}`,
 	fiCatImage: (n) => `图片文字识别 ${n}`,
+	fiCatMedia: (n) => `视频 / 音频（仅名称）${n}`,
 	fiSkippedNote: (n) => `自动跳过 ${n} 项缓存与无关文件，.env / .ssh / 私钥默认隔离。`,
 	fiSkippedSecretNote: (n) => `已拦截 ${n} 项敏感凭据文件。`,
 	fiTimeHeading: '预计耗时（共 2 个阶段）',
@@ -730,6 +736,8 @@ const en: Strings = {
 	filterDoc: 'Docs',
 	filterCode: 'Code',
 	filterImage: 'Images',
+	filterVideo: 'Videos',
+	filterAudio: 'Audio',
 	filterIdleLabel: 'All types',
 	sortRelevance: 'Relevance',
 	sortNewest: 'Newest',
@@ -856,6 +864,7 @@ const en: Strings = {
 	fiCatText: (n) => `Docs & code ${n}`,
 	fiCatDoc: (n) => `Office / PDF ${n}`,
 	fiCatImage: (n) => `Image OCR ${n}`,
+	fiCatMedia: (n) => `Video / audio (names) ${n}`,
 	fiSkippedNote: (n) => `Automatically skipping ${n} cache or unrelated items. .env / .ssh / keys stay excluded.`,
 	fiSkippedSecretNote: (n) => `${n} sensitive credential files blocked.`,
 	fiTimeHeading: 'Estimated time (2 steps)',

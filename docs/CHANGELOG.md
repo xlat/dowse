@@ -12,6 +12,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **`dowse roots rebuild`**: Rebuilds every registered folder in one pass, keeping per-folder options. Use it after an index upgrade.
 
+- **Video and audio files in search**: Videos (`mp4`, `mkv`, `webm`…) and audio files (`mp3`, `flac`, `opus`…) can now be found by file name and by the names of their two closest folders. Their contents and tags are not read, so there is no size limit. The app has new **Videos** and **Audio** filters, and MCP `recent_files` accepts `kind="video"` / `"audio"`. No rebuild is needed: existing folders are completed by the startup sync, or by `dowse roots reconcile` (required when dowse runs as administrator). To leave these files out, add their extensions to the excluded extensions.
+
 - **CLI in English and French**: Messages, errors, logs and `--help` are now available in English and French as well as Chinese. The CLI follows the Windows display language (English when it is neither Chinese nor French); override it with `--lang en|fr|zh` or the `DOWSE_LANG` environment variable. The desktop app and the text returned by MCP tools are unchanged.
 
 ### Changed
