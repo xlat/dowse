@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
+use tantivy::schema::Value;
 use tantivy::{Index, IndexWriter, TantivyDocument, doc};
 use walkdir::WalkDir;
 
@@ -606,28 +607,7 @@ fn add_document_with_kind(
     kind: &str,
     content: &str,
 ) -> Result<()> {
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let ext = path
-        .extension()
-        .map(|e| e.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_default();
-
-    // path_text：path 的分词镜像，值和 path 完全相同，专供 `path:` 查询，不落 STORED。
-    let path_str = path.to_string_lossy().into_owned();
-    let mut file = doc!(
-        fields.path => path_str.clone(),
-        fields.name => name.clone(),
-        fields.ext => ext,
-        fields.kind => kind,
-        fields.mtime => mtime,
-        fields.size => size,
-        fields.path_text => path_str,
-        fields.name_chars => name.clone(),
-        fields.name_prefixes => name,
-    );
+    let mut file = file_document(fields, path, mtime, size, kind);
     let shared = fields
         .shared
         .as_ref()
@@ -650,6 +630,69 @@ fn add_document_with_kind(
     }
     writer.add_document(file)?;
     Ok(())
+}
+
+/// 文件文档里除正文以外的全部字段。
+fn file_document(
+    fields: &Fields,
+    path: &Path,
+    mtime: i64,
+    size: u64,
+    kind: &str,
+) -> TantivyDocument {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+
+    // path_text：path 的分词镜像，值和 path 完全相同，专供 `path:` 查询，不落 STORED。
+    let path_str = path.to_string_lossy().into_owned();
+    doc!(
+        fields.path => path_str.clone(),
+        fields.name => name.clone(),
+        fields.ext => ext,
+        fields.kind => kind,
+        fields.mtime => mtime,
+        fields.size => size,
+        fields.path_text => path_str,
+        fields.name_chars => name.clone(),
+        fields.name_prefixes => name,
+    )
+}
+
+/// 把已收录的 `stored` 换成新路径，其余原样，不读磁盘上的文件。
+pub(crate) fn relocated_document(
+    fields: &Fields,
+    stored: &TantivyDocument,
+    path: &Path,
+) -> TantivyDocument {
+    let text = |field| {
+        stored
+            .get_first(field)
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+    };
+    let mtime = stored.get_first(fields.mtime).and_then(|v| v.as_i64());
+    let size = stored.get_first(fields.size).and_then(|v| v.as_u64());
+    let mut file = file_document(
+        fields,
+        path,
+        mtime.unwrap_or_default(),
+        size.unwrap_or_default(),
+        text(fields.kind),
+    );
+    match (
+        &fields.shared,
+        crate::shared_content::content_ref(fields, stored),
+    ) {
+        (Some(shared), Some(id)) => file.add_u64(shared.content_ref, id),
+        _ => add_content(&mut file, fields, text(fields.content)),
+    }
+    file
 }
 
 fn add_content(doc: &mut TantivyDocument, fields: &Fields, content: &str) {
@@ -922,6 +965,17 @@ pub fn rebuild_all_roots_with_progress(
     // 持锁后再读根列表，避免与另一进程的加根/移除根交错。
     let _writer_lock = crate::meta::acquire_writer_lock(index_dir)?;
     let mut roots = crate::meta::recoverable_roots_with_options(index_dir)?;
+    // 盘符变了的根按新路径重建。
+    let known: Vec<_> = roots
+        .iter()
+        .map(|root| (root.path.clone(), root.volume.clone()))
+        .collect();
+    let moves = crate::drives::find_moves(&known, None);
+    for root in &mut roots {
+        if let Some(moved) = moves.iter().find(|m| m.from == root.path) {
+            root.path = moved.to.clone();
+        }
+    }
     if let Some((path, opts)) = extra {
         let path = path.canonicalize().with_context(|| {
             crate::tr!(
@@ -993,6 +1047,8 @@ pub fn rebuild_all_roots_with_progress(
         );
     }
 
+    // 只改内存：激活新代际时才落盘，中途失败会丢弃。
+    OcrQueue::for_index_dir(index_dir).move_roots(&moves);
     let stats = rebuild_plans_locked(
         index_dir,
         &plans,

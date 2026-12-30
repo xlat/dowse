@@ -1423,6 +1423,30 @@ pub fn set_root_options(index_dir: &Path, root: &Path, opts: RootOptions) -> Res
     save_meta(index_dir, &meta)
 }
 
+/// 根目录换了路径（盘符变了）：路径、策略、卷标识一起改过去。
+pub(crate) fn move_roots(index_dir: &Path, moves: &[crate::drives::RootMove]) -> Result<()> {
+    let _lock = acquire_meta_lock(index_dir)?;
+    let mut meta = load_meta(index_dir)?;
+    // 先全部取出再写回：两个盘互换盘符时，新旧路径会重叠。
+    let mut moved = Vec::new();
+    for (slot, root) in meta.roots.iter().enumerate() {
+        if let Some(m) = moves.iter().find(|m| m.from == *root) {
+            let volume = meta.volume_of_root(root).map(str::to_string);
+            moved.push((slot, m, meta.options_for_root(root), volume));
+        }
+    }
+    for (_, m, _, _) in &moved {
+        meta.set_options_for_root(&m.from, RootOptions::default());
+        meta.set_volume_of_root(&m.from, None);
+    }
+    for (slot, m, opts, volume) in moved {
+        meta.roots[slot] = m.to.clone();
+        meta.set_options_for_root(&m.to, opts);
+        meta.set_volume_of_root(&m.to, volume);
+    }
+    save_meta(index_dir, &meta)
+}
+
 /// 把一个根从 meta.json 的 roots 列表里移除，其余字段原样保留。不存在的根直接报错。
 pub(crate) fn remove_root_from_meta(index_dir: &Path, root: &Path) -> Result<()> {
     let _lock = acquire_meta_lock(index_dir)?;

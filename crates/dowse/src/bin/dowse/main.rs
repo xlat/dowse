@@ -13,8 +13,8 @@ use dowse::{
     DEFAULT_WORKERS, IndexRules, IndexUpdater, InspectOptions, OcrPipeline, PathAvailability,
     RootOptions, RulePreset, SearchFilters, Searcher, SortMode, WatchProgress, builtin_presets,
     display_path, drain_ocr_queue_with_progress, export_preset_to_file, find_builtin_preset,
-    index_root_incremental_with_options_and_progress, index_status, inspect_dir_with_progress,
-    load_preset_from_file, load_rules, merge_rules, path_availability,
+    follow_moved_drives, index_root_incremental_with_options_and_progress, index_status,
+    inspect_dir_with_progress, load_preset_from_file, load_rules, merge_rules, path_availability,
     rebuild_all_roots_with_progress, rebuild_index_with_options_and_progress, reconcile_orphans,
     reconcile_with_progress, registered_roots, remove_root, root_options_for, save_rules,
     set_root_options, tr, watch_roots_auto,
@@ -1317,6 +1317,16 @@ fn inspect_cmd(
 }
 
 /// `dowse roots`：查看或设置各已注册根目录的 `.gitignore` / OCR 开关。
+fn root_moved_message(m: &dowse::RootMove) -> String {
+    tr!(
+        "盘符已变化: {} → {}",
+        "Drive letter changed: {} → {}",
+        "Lettre de disque modifiée : {} → {}",
+        display_path(&m.from.to_string_lossy()),
+        display_path(&m.to.to_string_lossy()),
+    )
+}
+
 /// 对账一个根目录，带进度显示。
 fn reconcile_root(root: &Path, updater: &mut IndexUpdater) -> Result<dowse::ReconcileStats> {
     let progress = Progress::start(pick(
@@ -1518,14 +1528,26 @@ fn roots_cmd(action: RootsAction) -> Result<()> {
             }
         }
         RootsAction::Reconcile { dir: target } => {
-            let roots = registered_roots(&dir)
+            let mut roots = registered_roots(&dir)
                 .context(pick(
                     "读不到已注册的索引根，先跑 `dowse index <目录>` 建一次索引；若是升级后索引版本不符，请跑 `dowse roots rebuild`",
                     "Cannot read the registered folders. Run `dowse index <dir>` first to build an index, or `dowse roots rebuild` if the index version no longer matches after an upgrade",
                     "Impossible de lire les dossiers enregistrés. Lancez d'abord `dowse index <dossier>` pour créer un index, ou `dowse roots rebuild` si la version de l'index ne correspond plus après une mise à jour",
                 ))?;
             let mut updater = open_cli_updater(&dir)?;
+            let moves = follow_moved_drives(&mut updater)?;
+            for m in &moves {
+                println!("{}", root_moved_message(m));
+            }
+            if !moves.is_empty() {
+                roots = registered_roots(&dir)?;
+            }
             if let Some(target) = target {
+                // 用旧盘符指定目录也认。
+                let target = moves
+                    .iter()
+                    .find(|m| dowse::same_root_path(&m.from, &target))
+                    .map_or(target, |m| m.to.clone());
                 let matched = roots
                     .into_iter()
                     .find(|r| dowse::same_root_path(r, &target))
@@ -2129,6 +2151,7 @@ fn watch(dir: Option<PathBuf>) -> Result<()> {
                 outcome.skipped,
             )
         ),
+        WatchProgress::RootMoved(m) => println!("{}", root_moved_message(&m)),
         WatchProgress::CommitFailed(err) => {
             eprintln!(
                 "{}",
