@@ -25,6 +25,12 @@ fn path_id(normalized: &str) -> PathId {
     PathId::from_be_bytes(digest[..16].try_into().expect("SHA-256 有 32 字节"))
 }
 
+/// 文件路径的指纹，不区分大小写和 `\\?\` 前缀，用来存盘。
+pub(crate) fn file_id(path: &Path) -> String {
+    let id = path_id(&crate::meta::normalize_path_key(path));
+    crate::no_text::hex(&id.to_be_bytes())
+}
+
 fn spelling(path: &str) -> u64 {
     let mut hasher = DefaultHasher::new();
     path.hash(&mut hasher);

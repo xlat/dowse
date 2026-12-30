@@ -5,6 +5,7 @@
 //! 索引同一时刻只能有一个写入端。
 
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -84,9 +85,18 @@ pub struct IndexUpdater {
     fields: Fields,
     index_dir: PathBuf,
     storage_filter: crate::storage::StorageFilter,
+    /// 对账期间收集没能收录的文件；平时为 `None`。
+    not_indexed: Mutex<Option<Vec<NotIndexed>>>,
     // 声明在 `writer` 之后：确保 Drop 时先析构 Tantivy `IndexWriter` 释放 `.tantivy-writer.lock`，
     // 最后才释放跨进程 `<stem>-writer.lock`。
     _writer_lock: crate::meta::WriterLockGuard,
+}
+
+/// 对账时没能收录的文件。
+pub(crate) struct NotIndexed {
+    pub path: PathBuf,
+    /// 读得到、只是没有文字时的 `(mtime, size)`；读不到时为 `None`。
+    pub no_text: Option<(i64, u64)>,
 }
 
 impl IndexUpdater {
@@ -117,6 +127,7 @@ impl IndexUpdater {
             fields,
             index_dir: index_dir.to_path_buf(),
             storage_filter,
+            not_indexed: Mutex::new(None),
             _writer_lock: writer_lock,
         })
     }
@@ -632,14 +643,48 @@ impl IndexUpdater {
         {
             *touched_ocr_queue = true;
         }
-        add_file_document_with_options(
+        let stat = crate::indexer::file_stat(path);
+        let outcome = add_file_document_with_options(
             writer,
             &self.fields,
             path,
             &self.index_dir,
             rules,
             ocr_enabled,
-        )
+        )?;
+        if !matches!(outcome, AddOutcome::Indexed)
+            && let Some(files) = &mut *self.not_indexed.lock().unwrap_or_else(|e| e.into_inner())
+        {
+            files.push(NotIndexed {
+                path: path.to_path_buf(),
+                no_text: stat.filter(|_| crate::no_text::is_readable(path)),
+            });
+        }
+        Ok(outcome)
+    }
+
+    /// 同 [`Self::apply_with_progress`]，返回其中没能收录的文件。
+    pub(crate) fn apply_reporting_not_indexed(
+        &mut self,
+        batch: &[PendingChange],
+        on_progress: impl FnMut(IndexProgress),
+    ) -> Result<Vec<NotIndexed>> {
+        *self
+            .not_indexed
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner()) = Some(Vec::new());
+        let applied = self.apply_with_progress(batch, on_progress);
+        let files = self
+            .not_indexed
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        applied?;
+        let mut files = files.unwrap_or_default();
+        // 写入重试时同一个文件会报好几次。
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        files.dedup_by(|a, b| a.path == b.path);
+        Ok(files)
     }
 
     /// notify/对账产生的单文件事件不像目录 walk 那样天然经过排除规则，写入前补齐
