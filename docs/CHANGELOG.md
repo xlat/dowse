@@ -8,9 +8,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- **Accent-insensitive search**: Latin and Greek diacritics, ligatures (`œ`, `æ`) and letters such as `ł`, `ø`, `đ`, `ß` are now folded in filenames, body text, `path:` / `text:` filters, quoted phrases and highlighting, so `resume` finds `résumé`, `coeur` finds `cœur`, and vice versa. Decomposed (NFD) names copied from macOS match too, Cyrillic included; Cyrillic letters such as `й` stay distinct from `и`.
+- **Accent-insensitive search**: Latin and Greek diacritics, ligatures (`œ`, `æ`) and letters such as `ł`, `ø`, `đ`, `ß` are now folded in filenames, body text, `path:` / `text:` filters, quoted phrases and highlighting, so `resume` finds `résumé`, `coeur` finds `cœur`, and vice versa. Decomposed (NFD) names copied from macOS match too, Cyrillic included; Cyrillic letters such as `й` stay distinct from `и`. When a query has accents, exact matches rank first. No rebuild is required: existing indexes keep working and new or changed files are covered automatically. To cover files that are already indexed, use **Rebuild all folders** in the app or run `dowse roots rebuild`.
 
-- **`dowse roots rebuild`**: Rebuilds every registered folder in one pass, keeping per-folder options. Use it after an index upgrade.
+- **`dowse roots rebuild`**: Rebuilds every registered folder in one pass, keeping per-folder options.
 
 - **Video and audio files in search**: Videos (`mp4`, `mkv`, `webm`…) and audio files (`mp3`, `flac`, `opus`…) can now be found by file name and by the names of their two closest folders. Audio and picture data and tags are not read, so there is no size limit. The app has new **Videos** and **Audio** filters, and MCP `recent_files` accepts `kind="video"` / `"audio"`. No rebuild is needed: existing folders are completed by the startup sync, or by `dowse roots reconcile` (required when dowse runs as administrator). To leave these files out, add their extensions to the excluded extensions.
 
@@ -18,7 +18,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **Progress in the CLI**: `inspect`, `index`, `add`, `roots reconcile`, `roots rebuild`, `roots set --reconcile`, `roots remove` and OCR now show a live line with the count, percentage, elapsed and remaining time and current file. It is only drawn in a terminal, on stderr, so redirected output and `--json` are unaffected. When the CLI stops OCR at its 60-second limit, it now says how many images are left.
 
-- **Smaller index when files are duplicated**: Files with identical text now share a single copy of it in the index, and stored text is compressed with zstd instead of LZ4. Every copy is still found by name, path and content. Existing version 7 indexes keep working as they are; run `dowse roots rebuild` once to shrink them.
+- **Smaller index when files are duplicated**: Files with identical text now share a single copy of it in the index, and stored text is compressed with zstd instead of LZ4. Every copy is still found by name, path and content. Existing indexes keep working as they are; run `dowse roots rebuild` once to shrink them.
 
 - **OCR runs once per picture**: Exact copies of an image or scanned PDF that was already recognized reuse its text instead of going through OCR again.
 
@@ -30,7 +30,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- The index schema is now version 8; indexes older than version 7 must be rebuilt once, with **Rebuild all folders** in the app or `dowse roots rebuild`.
+- New and rebuilt indexes use schema version 8, which older versions of dowse cannot open. Existing version 6 indexes keep working without a rebuild.
 
 ### Fixed
 
@@ -46,7 +46,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **Global shortcut on non-US keyboards**: The shortcut is now registered for the key that was pressed, whatever the keyboard layout, and shown with its real label. On a French keyboard, `Alt+²` now works; dowse used to register `Alt+ù` instead. Restart the app after changing keyboard layouts.
 
-- **Upgrade rebuilds no longer lose folders**: All folders are now rebuilt into one new index that replaces the old one only when complete. Quitting midway keeps the full folder list, and folders on disconnected drives stay registered with their options.
+- **Rebuilding all folders no longer loses folders**: In the app and the CLI, all folders are now rebuilt into one new index that replaces the old one only when complete. Quitting midway keeps the full folder list, and folders on disconnected drives stay registered with their options.
 
 ## [1.5.2] - 2026-12-24
 

@@ -31,15 +31,16 @@ static ATOMIC_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 /// 无需额外索引属性。）
 /// v6 新增 CJK 逐字位置字段和非 CJK edge-ngram 前缀字段，把普通输入的稳定召回
 /// 与 jieba 相关性分词拆开；旧索引没有这些 autocomplete 字段，必须重建。
-/// v7 让分词器对拉丁/希腊字母去变音符号（`é → e`、`œ → oe`，见 `crate::fold`）：旧倒排里仍是
-/// 带符号的词项，折叠后的查询会漏掉它们，必须重建。
-/// v8 让内容相同的文件共用一份正文（见 `crate::shared_content`），原文存储改用 zstd。v7 索引
-/// 照常读写，只是没有共享；旧程序读不懂 v8，所以版本号要变。
+/// （忽略变音符号的检索没有升版本号：带符号的词只是多存一份归一写法，查询时两种写法都试，
+/// 旧索引照常可用，见 `crate::fold`。）
+/// v7 只在开发版里出现过，字段与 v6 相同，但只存归一写法；查询两种写法都试，因此照常可用。
+/// v8 让内容相同的文件共用一份正文（见 `crate::shared_content`），原文存储改用 zstd。v6、v7
+/// 索引照常读写，只是没有共享；旧程序读不懂 v8，所以版本号要变。
 /// 打开索引时版本对不上就要求重建，不做静默迁移、不做自动升级——旧字段布局
 /// 搜出来的结果不可靠，宁可让用户重建一次。
 pub(crate) const SCHEMA_VERSION: u32 = 8;
 /// 仍能直接使用的最旧版本。
-pub(crate) const OLDEST_SCHEMA_VERSION: u32 = 7;
+pub(crate) const OLDEST_SCHEMA_VERSION: u32 = 6;
 
 /// 这个版本的索引当前程序能不能直接用。
 pub(crate) fn is_supported_schema(version: u32) -> bool {
