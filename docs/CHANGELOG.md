@@ -22,7 +22,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **OCR runs once per picture**: Exact copies of an image or scanned PDF that was already recognized reuse its text instead of going through OCR again.
 
-- **Drive letter changes are followed**: When a USB drive comes back under another letter, its folders move to the new letter in the index: paths, folder options and recognized pictures. Files are not read again and OCR is not repeated. This happens at startup and with `dowse roots reconcile`, `dowse roots rebuild` and `dowse add`. If the new path already belongs to another registered folder, nothing is changed and the log says so.
+- **Drive letter changes are followed**: When a USB drive comes back under another letter, its folders move to the new letter in the index: paths, folder options and recognized pictures. Files are not read again and OCR is not repeated. This happens within 15 seconds while dowse is running, at startup, and with `dowse roots reconcile`, `dowse roots rebuild` and `dowse add`. If the new path already belongs to another registered folder, nothing is changed and the log says so.
+
+- **Unplugged drives resume on their own**: When a drive is unplugged and plugged back in while dowse is running, dowse syncs it and watches it again within 15 seconds, without a restart. It also waits for drives when every registered folder is disconnected at startup.
 
 - **CLI in English and French**: Messages, errors, logs and `--help` are now available in English and French as well as Chinese. The CLI follows the Windows display language (English when it is neither Chinese nor French); override it with `--lang en|fr|zh` or the `DOWSE_LANG` environment variable. The desktop app and the text returned by MCP tools are unchanged.
 
