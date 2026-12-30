@@ -619,6 +619,39 @@ mod tests {
     }
 
     #[test]
+    fn copies_are_found_by_both_spellings_and_by_chinese_text() -> Result<()> {
+        let index_dir = tempfile::tempdir()?;
+        let root = tempfile::Builder::new().prefix("dowse-share-").tempdir()?;
+        let root = root.path().canonicalize()?;
+        for name in ["a.md", "b.md"] {
+            std::fs::write(root.join(name), long("déclaration reçue 财务报告"))?;
+        }
+        std::fs::write(root.join("c.md"), long("autre"))?;
+        crate::rebuild_index(index_dir.path(), &root)?;
+        assert_eq!(blobs(index_dir.path()), 2);
+
+        let searcher = Dowse::open(index_dir.path())?;
+        for query in [
+            "déclaration",
+            "declaration",
+            "décl",
+            "\"declaration recue\"",
+            "\"déclaration reçue\"",
+            "text:reçue",
+            "text:recue",
+            "财务报",
+            "text:财务报",
+            "declaration 财务报",
+        ] {
+            assert_eq!(found(&searcher, query), ["a.md", "b.md"], "{query}");
+        }
+        for query in ["remplissage -reçue", "remplissage -财务报"] {
+            assert_eq!(found(&searcher, query), ["c.md"], "{query}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn deleting_and_changing_copies_keeps_the_others_searchable() -> Result<()> {
         let index_dir = tempfile::tempdir()?;
         let root = tempfile::Builder::new().prefix("dowse-share-").tempdir()?;
