@@ -673,8 +673,7 @@ pub(crate) fn bootstrap_fast_roots(
                     if stop.load(Ordering::Relaxed) {
                         return Ok(starts);
                     }
-                    let mut guard = updater.lock().unwrap_or_else(|e| e.into_inner());
-                    if let Err(err) = crate::reconcile::reconcile(root, &mut guard) {
+                    if let Err(err) = crate::reconcile::reconcile_shared(root, updater) {
                         crate::diag::log_warn(
                             "usn",
                             crate::tr!(

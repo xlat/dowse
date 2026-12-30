@@ -159,6 +159,12 @@ pub(crate) fn unused_blobs(index: &Index) -> Result<Vec<u64>> {
     Ok(unused.into_iter().collect())
 }
 
+/// 文件文档的正文是不是另存在正文文档里。
+pub(crate) fn has_content_ref(reader: &SegmentReader, doc: DocId) -> tantivy::Result<bool> {
+    let refs = reader.fast_fields().column_opt::<u64>(CONTENT_REF)?;
+    Ok(refs.is_some_and(|refs| refs.first(doc).is_some()))
+}
+
 /// 文件文档的正文指纹；正文直接写在文档里时为 `None`。
 pub(crate) fn content_ref(fields: &Fields, doc: &TantivyDocument) -> Option<u64> {
     doc.get_first(fields.shared.as_ref()?.content_ref)?.as_u64()
