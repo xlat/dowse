@@ -273,6 +273,7 @@ pub fn remove_root(
         op: PendingOp::RemoveTree,
     }];
     let outcome = updater.apply(&batch)?;
+    updater.drop_unused_contents()?;
 
     // OCR 队列跟着瘦身：用移除后的最新根集合裁剪，不让这个根的历史 pending/
     // processed 条目永久堆积（复用 rebuild_index 已有的 compact 逻辑）。

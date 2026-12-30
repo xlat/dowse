@@ -472,6 +472,65 @@ fn legacy_empty_ocr_cache_recovers_on_startup_without_rebuild() -> Result<()> {
     Ok(())
 }
 
+/// 内容相同的图片直接沿用已有的识别结果：缓存里故意放一个图片上没有的词，
+/// 副本搜得到它就说明没有重新识别。
+#[test]
+fn copy_of_a_recognized_image_reuses_its_text() -> Result<()> {
+    common::force_slow_lane_for_tests();
+    if !dowse::is_available() {
+        eprintln!("跳过 copy_of_a_recognized_image_reuses_its_text：本机没有可用的 OCR 语言包");
+        return Ok(());
+    }
+
+    let sandbox = tempfile::tempdir()?;
+    let seed_index = sandbox.path().join("seed-index");
+    let index = sandbox.path().join("index");
+    let target_dir = tempfile::Builder::new()
+        .prefix("dowse-ocr-copy-")
+        .tempdir()?;
+    let original = target_dir.path().join("original.png");
+    let copy = target_dir.path().join("copy.png");
+    generate_test_image(&original, SENTINEL)?;
+    std::fs::copy(&original, &copy)?;
+    dowse::rebuild_index(&seed_index, target_dir.path())?;
+    // 换一个目录，避开进程内的 OcrQueue 单例缓存。
+    dowse::migrate_storage_files(&seed_index, &index)?;
+
+    let stat = |path: &Path| -> Result<(i64, u64)> {
+        let meta = std::fs::metadata(path)?;
+        let mtime = meta.modified()?.duration_since(std::time::UNIX_EPOCH)?;
+        Ok((mtime.as_millis() as i64, meta.len()))
+    };
+    let (original_mtime, size) = stat(&original)?;
+    let (copy_mtime, _) = stat(&copy)?;
+    let queue = serde_json::json!({
+        "cache_version": 2,
+        "pending": {
+            copy.to_string_lossy(): { "mtime": copy_mtime, "size": size }
+        },
+        "processed": {
+            original.to_string_lossy(): {
+                "mtime": original_mtime, "size": size, "content": SENTINEL_SHOT0
+            }
+        }
+    });
+    std::fs::write(
+        sandbox.path().join("index-ocr-queue.json"),
+        serde_json::to_vec(&queue)?,
+    )?;
+
+    let stats = dowse::drain_ocr_queue(&index, 2)?;
+    assert_eq!((stats.processed, stats.failed), (1, 0));
+    assert!(
+        wait_until_searchable(&index, SENTINEL_SHOT0, |n| n == 1),
+        "副本应沿用原图缓存的识别结果"
+    );
+
+    common::close_tempdir_retrying(sandbox);
+    common::close_tempdir_retrying(target_dir);
+    Ok(())
+}
+
 #[cfg(windows)]
 fn build_minimal_pdf_from_objects(objects: &[Vec<u8>]) -> Vec<u8> {
     let mut out = Vec::new();

@@ -18,11 +18,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **Progress in the CLI**: `inspect`, `index`, `add`, `roots reconcile`, `roots rebuild`, `roots set --reconcile`, `roots remove` and OCR now show a live line with the count, percentage, elapsed and remaining time and current file. It is only drawn in a terminal, on stderr, so redirected output and `--json` are unaffected. When the CLI stops OCR at its 60-second limit, it now says how many images are left.
 
+- **Smaller index when files are duplicated**: Files with identical text now share a single copy of it in the index, and stored text is compressed with zstd instead of LZ4. Every copy is still found by name, path and content. Existing version 7 indexes keep working as they are; run `dowse roots rebuild` once to shrink them.
+
+- **OCR runs once per picture**: Exact copies of an image or scanned PDF that was already recognized reuse its text instead of going through OCR again.
+
 - **CLI in English and French**: Messages, errors, logs and `--help` are now available in English and French as well as Chinese. The CLI follows the Windows display language (English when it is neither Chinese nor French); override it with `--lang en|fr|zh` or the `DOWSE_LANG` environment variable. The desktop app and the text returned by MCP tools are unchanged.
 
 ### Changed
 
-- The index schema is now version 7; existing indexes must be rebuilt once, with **Rebuild all folders** in the app or `dowse roots rebuild`.
+- The index schema is now version 8; indexes older than version 7 must be rebuilt once, with **Rebuild all folders** in the app or `dowse roots rebuild`.
 
 ### Fixed
 

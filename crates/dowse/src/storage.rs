@@ -772,7 +772,7 @@ pub fn migrate_storage_files(
         IndexMetaState::Valid(roots) => Some(roots),
         IndexMetaState::NeedsRebuild => {
             if let Some(ref m) = old_loaded_meta
-                && m.schema_version == crate::meta::SCHEMA_VERSION
+                && crate::meta::is_supported_schema(m.schema_version)
             {
                 bail!(
                     "{}",

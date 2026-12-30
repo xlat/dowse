@@ -629,6 +629,7 @@ mod tests {
             fields,
             index_dir: None,
             registered_roots: std::sync::RwLock::new(Vec::new()),
+            links: Default::default(),
         };
 
         if cfg!(windows) {

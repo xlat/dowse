@@ -33,9 +33,18 @@ static ATOMIC_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 /// 与 jieba 相关性分词拆开；旧索引没有这些 autocomplete 字段，必须重建。
 /// v7 让分词器对拉丁/希腊字母去变音符号（`é → e`、`œ → oe`，见 `crate::fold`）：旧倒排里仍是
 /// 带符号的词项，折叠后的查询会漏掉它们，必须重建。
+/// v8 让内容相同的文件共用一份正文（见 `crate::shared_content`），原文存储改用 zstd。v7 索引
+/// 照常读写，只是没有共享；旧程序读不懂 v8，所以版本号要变。
 /// 打开索引时版本对不上就要求重建，不做静默迁移、不做自动升级——旧字段布局
 /// 搜出来的结果不可靠，宁可让用户重建一次。
-pub(crate) const SCHEMA_VERSION: u32 = 7;
+pub(crate) const SCHEMA_VERSION: u32 = 8;
+/// 仍能直接使用的最旧版本。
+pub(crate) const OLDEST_SCHEMA_VERSION: u32 = 7;
+
+/// 这个版本的索引当前程序能不能直接用。
+pub(crate) fn is_supported_schema(version: u32) -> bool {
+    (OLDEST_SCHEMA_VERSION..=SCHEMA_VERSION).contains(&version)
+}
 
 /// 索引目录旁的元数据：schema 版本号 + 已注册的索引根目录列表 + 每个卷的
 /// USN 游标（里程碑 6）。
@@ -599,7 +608,7 @@ fn is_known_flat_tantivy_file(name: &str) -> bool {
 ///   （`active_generation == None`）或处于旧 `schema_version` 升级重建崩溃态，均允许清理
 ///   `<index_dir>/generations/gen-*` 中不等于 `active_generation` 的残留暂存代际；
 /// - 永远跳过当前 `active_generation` 对应的目录；
-/// - 仅当 `schema_version == SCHEMA_VERSION` 且已切换到代际布局（`active_generation.is_some()`）时，
+/// - 仅当 `schema_version` 受支持且已切换到代际布局（`active_generation.is_some()`）时，
 ///   才按严格白名单清理 `<index_dir>` 根目录下已知的旧版平铺 Tantivy 普通文件，**绝不递归删除**任何未知子目录或非 Tantivy 文件。
 ///
 /// 返回本次成功移除的旧代际/旧平铺项数量。
@@ -617,7 +626,7 @@ pub fn cleanup_stale_generations(index_dir: &Path) -> usize {
             }
             (
                 meta.active_generation,
-                meta.schema_version == SCHEMA_VERSION,
+                is_supported_schema(meta.schema_version),
             )
         }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => (None, false),
@@ -815,7 +824,7 @@ pub(crate) fn save_usn_cursor_if_generation(
 /// 校验通过时把 meta 返回给调用方复用（省一次读盘）。
 pub(crate) fn ensure_schema_version(index_dir: &Path) -> Result<IndexMeta> {
     let meta = load_meta(index_dir)?;
-    if meta.schema_version != SCHEMA_VERSION {
+    if !is_supported_schema(meta.schema_version) {
         bail!(
             "{}",
             crate::tr!(
@@ -871,7 +880,7 @@ pub fn inspect_index_meta(index_dir: &Path) -> Result<IndexMetaState> {
     let Ok(meta) = serde_json::from_slice::<IndexMeta>(&bytes) else {
         return Ok(IndexMetaState::NeedsRebuild);
     };
-    if meta.schema_version != SCHEMA_VERSION {
+    if !is_supported_schema(meta.schema_version) {
         return Ok(IndexMetaState::NeedsRebuild);
     }
     let tantivy_dir = match meta.active_generation.as_deref() {
@@ -1434,7 +1443,7 @@ mod tests {
         save_meta(
             index_dir.path(),
             &IndexMeta {
-                schema_version: SCHEMA_VERSION - 1,
+                schema_version: OLDEST_SCHEMA_VERSION - 1,
                 roots: vec![target_dir.path().to_path_buf()],
                 usn_cursors: HashMap::new(),
                 active_generation: None,
@@ -1664,7 +1673,7 @@ mod tests {
         save_meta(
             index_dir.path(),
             &IndexMeta {
-                schema_version: SCHEMA_VERSION - 1,
+                schema_version: OLDEST_SCHEMA_VERSION - 1,
                 roots: vec![target_dir.path().to_path_buf()],
                 usn_cursors: HashMap::new(),
                 active_generation: None,
@@ -1742,7 +1751,7 @@ mod tests {
         save_meta(
             index_dir.path(),
             &IndexMeta {
-                schema_version: SCHEMA_VERSION - 1,
+                schema_version: OLDEST_SCHEMA_VERSION - 1,
                 roots: vec![canonical_root.clone(), second_root.clone()],
                 usn_cursors: HashMap::new(),
                 active_generation: None,

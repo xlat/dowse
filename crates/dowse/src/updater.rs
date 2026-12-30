@@ -20,7 +20,7 @@ use crate::indexer::{
 };
 use crate::ocr::{is_image, is_pdf};
 use crate::ocr_queue::OcrQueue;
-use crate::{Fields, IndexProgress, IndexStage, build_schema, register_tokenizers};
+use crate::{Fields, IndexProgress, IndexStage, register_tokenizers};
 
 /// 长驻写入端（`IndexUpdater`）撞上杀软扫描瞬时冲突时的重试参数。判据复用
 /// `indexer::is_transient_writer_killed`——跟全量重建是同一个根因（见
@@ -103,7 +103,10 @@ impl IndexUpdater {
             "Impossible d'ouvrir l'index. Créez un index avant de lancer la surveillance",
         ))?;
         register_tokenizers(&index);
-        let (_, fields) = build_schema();
+        let fields = Fields::for_index(&index);
+        if let Some(shared) = &fields.shared {
+            shared.load_known(&index)?;
+        }
         // 50MB 写缓冲：增量场景一批就几个到几千个文件，不用像全量重建那样开 200MB。
         let writer = index.writer(WRITER_HEAP_BYTES)?;
         let storage_filter = crate::storage::StorageFilter::new(index_dir);
@@ -159,8 +162,45 @@ impl IndexUpdater {
     fn ensure_writer(&mut self) -> Result<()> {
         if self.writer.is_none() {
             self.writer = Some(self.open_fresh_writer()?);
+            self.sync_known_contents()?;
         }
         Ok(())
+    }
+
+    /// 写入端换新后，未提交的正文已经丢弃，已知指纹要跟着对齐。
+    fn sync_known_contents(&self) -> Result<()> {
+        match &self.fields.shared {
+            Some(shared) => shared.load_known(&self.index),
+            None => Ok(()),
+        }
+    }
+
+    /// 清掉不再被任何文件引用的共享正文，返回清掉的篇数。
+    pub(crate) fn drop_unused_contents(&mut self) -> Result<usize> {
+        if self.fields.shared.is_none()
+            || crate::shared_content::unused_blobs(&self.index)?.is_empty()
+        {
+            return Ok(0);
+        }
+        self.commit_with_retry(|this| {
+            // 先提交：写入端里可能还压着引用这些正文、但未提交的文件。
+            this.writer_mut()?.commit()?;
+            let unused = crate::shared_content::unused_blobs(&this.index)?;
+            let Some(shared) = &this.fields.shared else {
+                return Ok(0);
+            };
+            for id in &unused {
+                shared.forget(*id);
+                this.writer_ref()?
+                    .delete_term(Term::from_field_u64(shared.blob_id, *id));
+            }
+            this.writer_mut()?.commit().context(crate::i18n::pick(
+                "清理无用正文失败",
+                "Failed to remove unused content from the index",
+                "Échec de la suppression des contenus inutilisés de l'index",
+            ))?;
+            Ok(unused.len())
+        })
     }
 
     /// 返回此写入端服务的索引目录，供对账等内部路径做存储产物自排除。
@@ -882,7 +922,7 @@ impl IndexUpdater {
     /// 一旦 `rollback()` 失败，立即 `drop` 掉旧写入端（`self.writer` 置为 `None`）
     /// 绝不保留“失锁半吊子 writer”（防止下次再调 `rollback()` 触发 tantivy panic），
     /// 然后短暂重试 `index.writer(...)` 重新获取写锁。
-    fn reopen_writer(&mut self) -> Result<()> {
+    pub(crate) fn reopen_writer(&mut self) -> Result<()> {
         if let Some(mut old_writer) = self.writer.take() {
             match old_writer.rollback() {
                 Ok(_) => {
@@ -918,6 +958,13 @@ impl IndexUpdater {
                 ),
             );
         }
+        self.sync_known_contents()
+    }
+
+    /// 测试用：写入一个文件但不提交。
+    #[cfg(test)]
+    pub(crate) fn stage_without_commit(&mut self, path: &Path) -> Result<()> {
+        self.upsert_one_with_ocr(path, &crate::IndexRules::default(), false, &mut false)?;
         Ok(())
     }
 

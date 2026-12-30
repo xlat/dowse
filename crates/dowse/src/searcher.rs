@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use tantivy::collector::{Count, TopDocs};
 use tantivy::query::{
-    AllQuery, BooleanQuery, BoostQuery, Occur, PhraseQuery, Query, QueryParser, RangeQuery,
+    BooleanQuery, BoostQuery, EnableScoring, Occur, PhraseQuery, Query, QueryParser, RangeQuery,
     RegexQuery, TermQuery,
 };
 use tantivy::schema::{Field, IndexRecordOption, Value};
@@ -25,7 +25,8 @@ use crate::fold::{
     letters_folding_to,
 };
 use crate::query::{self, Cmp};
-use crate::{Fields, build_schema, register_tokenizers};
+use crate::shared_content::{LinkCache, SharedContentQuery, content_address, content_of};
+use crate::{Fields, register_tokenizers};
 
 /// 输入即搜的普通查询只接受不会触发 tantivy 查询语法的字符。引号、字段冒号、
 /// 通配符等一律留给 QueryParser，避免为了前缀体验破坏既有高级语法。
@@ -682,6 +683,7 @@ pub struct Searcher {
     pub(crate) fields: Fields,
     pub(crate) index_dir: Option<PathBuf>,
     pub(crate) registered_roots: std::sync::RwLock<Vec<PathBuf>>,
+    pub(crate) links: std::sync::Arc<LinkCache>,
 }
 
 impl Searcher {
@@ -731,7 +733,7 @@ impl Searcher {
         ))?;
         register_tokenizers(&index);
 
-        let (_, fields) = build_schema();
+        let fields = Fields::for_index(&index);
         // 不带字段前缀的查询词，默认同时查文件名和正文
         let mut parser = QueryParser::for_index(&index, vec![fields.name, fields.content]);
         // tantivy 默认词间是 OR，浮窗场景下多词应该收窄结果而不是放宽——
@@ -749,6 +751,7 @@ impl Searcher {
             fields,
             index_dir: Some(index_dir.to_path_buf()),
             registered_roots: std::sync::RwLock::new(registered_roots),
+            links: Default::default(),
         })
     }
 
@@ -1056,10 +1059,8 @@ impl Searcher {
                 total = total.saturating_sub(1);
                 continue;
             }
-            let content = doc
-                .get_first(self.fields.content)
-                .and_then(|v| v.as_str())
-                .unwrap_or_default();
+            let content = content_of(&self.fields, &searcher, &doc)?;
+            let content = &*content;
             let ext = doc
                 .get_first(self.fields.ext)
                 .and_then(|v| v.as_str())
@@ -1124,6 +1125,22 @@ impl Searcher {
     /// `{billing}`、`NewFoo(nil`、`r.GET("/health"`）触发 `QueryParser` 语法错误或
     /// 未知字段错误时，自动降级为小写清洗后的安全字面词合取查询，不再整次报错。
     fn parse_query_resilient(&self, raw: &str) -> Result<Box<dyn Query>> {
+        let query = self.parse_query_raw(raw)?;
+        Ok(match self.fields.shared {
+            Some(_) => SharedContentQuery::wrap_leaves(query, self.fields.content, &self.links),
+            None => query,
+        })
+    }
+
+    /// 只查正文字段的检索条件都要过这里，才能命中跟别的文件共用正文的那些文件。
+    fn on_content(&self, query: Box<dyn Query>) -> Box<dyn Query> {
+        match self.fields.shared {
+            Some(_) => SharedContentQuery::wrap(query, &self.links),
+            None => query,
+        }
+    }
+
+    fn parse_query_raw(&self, raw: &str) -> Result<Box<dyn Query>> {
         let preprocessed = preprocess_for_query_parser(raw);
         if preprocessed.is_empty() {
             return Ok(Box::new(BooleanQuery::new(Vec::new())));
@@ -1162,7 +1179,10 @@ impl Searcher {
             let t = &pos_tokens[0].1;
             let retrieval = BooleanQuery::new(vec![
                 (Occur::Should, term_query(self.fields.name, t)),
-                (Occur::Should, term_query(self.fields.content, t)),
+                (
+                    Occur::Should,
+                    self.on_content(term_query(self.fields.content, t)),
+                ),
             ]);
             return (Box::new(retrieval), term_query(self.fields.content, t));
         }
@@ -1181,7 +1201,9 @@ impl Searcher {
             ),
             (
                 Occur::Should,
-                Box::new(PhraseQuery::new_with_offset(content_terms.clone())) as Box<dyn Query>,
+                self.on_content(Box::new(PhraseQuery::new_with_offset(
+                    content_terms.clone(),
+                ))),
             ),
         ]);
         (
@@ -1277,7 +1299,7 @@ impl Searcher {
 
         let recall_clause = Box::new(BooleanQuery::new(vec![
             (Occur::Should, name_query),
-            (Occur::Should, content_query),
+            (Occur::Should, self.on_content(content_query)),
         ])) as Box<dyn Query>;
         Ok((recall_clause, snippet_query))
     }
@@ -1370,7 +1392,7 @@ impl Searcher {
                             ),
                             (
                                 Occur::Should,
-                                cjk_phrase_query(self.fields.content_chars, chars),
+                                self.on_content(cjk_phrase_query(self.fields.content_chars, chars)),
                             ),
                         ])),
                     ));
@@ -1380,7 +1402,10 @@ impl Searcher {
                         Occur::Must,
                         Box::new(BooleanQuery::new(vec![
                             (Occur::Should, term_query(self.fields.name, word)),
-                            (Occur::Should, term_query(self.fields.content, word)),
+                            (
+                                Occur::Should,
+                                self.on_content(term_query(self.fields.content, word)),
+                            ),
                         ])),
                     ));
                 }
@@ -1481,7 +1506,10 @@ impl Searcher {
 
             let has_positive = clauses.iter().any(|(occ, _)| *occ != Occur::MustNot);
             if !has_positive {
-                clauses.push((Occur::Must, Box::new(AllQuery)));
+                clauses.push((
+                    Occur::Must,
+                    crate::shared_content::files_query(&self.fields),
+                ));
             }
             group_queries.push(Box::new(BooleanQuery::new(clauses)));
         }
@@ -1566,11 +1594,17 @@ impl Searcher {
                         (Occur::Must, q)
                     })
                     .collect();
-                return Ok((Box::new(BooleanQuery::new(clauses)), snippet_query));
+                return Ok((
+                    self.on_content(Box::new(BooleanQuery::new(clauses))),
+                    snippet_query,
+                ));
             }
         }
 
-        Ok((make_content_query(&pos_terms), snippet_query))
+        Ok((
+            self.on_content(make_content_query(&pos_terms)),
+            snippet_query,
+        ))
     }
 
     /// 把一条 `path:` 操作数拼成 `path_text`（及含 CJK 时的 `path` FST 正则子串）查询。
@@ -1763,7 +1797,9 @@ impl Searcher {
     /// [`reload`](Self::reload)）那一刻的定格计数，不是实时值。并发写入端提交的
     /// 新文档要等下一次 `reload` 才会反映进来。
     pub fn num_docs(&self) -> u64 {
-        self.reader.searcher().num_docs()
+        let searcher = self.reader.searcher();
+        crate::shared_content::file_count(&searcher, &self.fields)
+            .unwrap_or_else(|_| searcher.num_docs())
     }
 
     /// `root` 前缀下的文档数——多根索引（里程碑 7）托盘"索引文件夹"子菜单
@@ -1910,10 +1946,8 @@ impl Searcher {
         };
 
         let doc: TantivyDocument = searcher.doc(addr)?;
-        let content = doc
-            .get_first(self.fields.content)
-            .and_then(|v| v.as_str())
-            .unwrap_or_default();
+        let content = content_of(&self.fields, &searcher, &doc)?;
+        let content = &*content;
         let mut chars = content.chars().skip(offset_chars);
         let chunk: String = chars.by_ref().take(max_chars).collect();
         let returned_chars = chunk.chars().count();
@@ -1968,29 +2002,24 @@ impl Searcher {
         }
         let searcher = self.reader.searcher();
         let typeahead_prefix = typeahead_prefix_token(query_str);
-        let Some((matched_path, _)) = self.resolve_indexed_path(&searcher, path)? else {
+        let Some((_, addr)) = self.resolve_indexed_path(&searcher, path)? else {
             return Ok(None);
         };
-        let path_term = Term::from_field_text(self.fields.path, &matched_path);
-        let path_query = TermQuery::new(path_term, IndexRecordOption::Basic);
+        let doc: TantivyDocument = searcher.doc(addr)?;
 
         let (_retrieval, content_query) = self.build_queries(query_str)?;
-        let combined = BooleanQuery::new(vec![
-            (Occur::Must, Box::new(path_query.clone()) as Box<dyn Query>),
-            (Occur::Must, content_query),
-        ]);
-
-        let top_docs = searcher.search(&combined, &TopDocs::with_limit(1).order_by_score())?;
-        if let Some((_, addr)) = top_docs.into_iter().next() {
+        // 只在存着正文的那一篇文档上求值，不必搜整个索引。
+        let holder = content_address(&self.fields, &searcher, &doc)?.unwrap_or(addr);
+        let mut scorer = content_query
+            .weight(EnableScoring::disabled_from_searcher(&searcher))?
+            .scorer(searcher.segment_reader(holder.segment_ord), 1.0)?;
+        if scorer.doc() <= holder.doc_id && scorer.seek(holder.doc_id) == holder.doc_id {
             let mut snippet_gen =
-                SnippetGenerator::create(&searcher, &combined, self.fields.content)?;
+                SnippetGenerator::create(&searcher, &content_query, self.fields.content)?;
             snippet_gen.set_max_num_chars(PREVIEW_MAX_CHARS);
 
-            let doc: TantivyDocument = searcher.doc(addr)?;
-            let content = doc
-                .get_first(self.fields.content)
-                .and_then(|v| v.as_str())
-                .unwrap_or_default();
+            let content = content_of(&self.fields, &searcher, &doc)?;
+            let content = &*content;
             let kind = doc
                 .get_first(self.fields.kind)
                 .and_then(|v| v.as_str())
@@ -2036,16 +2065,9 @@ impl Searcher {
             }));
         }
 
-        // 查询词和该文档实际不匹配：退回纯路径匹配，给文档开头一段没有高亮的预览。
-        let fallback = searcher.search(&path_query, &TopDocs::with_limit(1).order_by_score())?;
-        let Some((_, addr)) = fallback.into_iter().next() else {
-            return Ok(None);
-        };
-        let doc: TantivyDocument = searcher.doc(addr)?;
-        let content = doc
-            .get_first(self.fields.content)
-            .and_then(|v| v.as_str())
-            .unwrap_or_default();
+        // 查询词和该文档实际不匹配：给文档开头一段没有高亮的预览。
+        let content = content_of(&self.fields, &searcher, &doc)?;
+        let content = &*content;
         let window: String = content.chars().take(PREVIEW_MAX_CHARS).collect();
         let (size, mtime, ext) = self.doc_meta(&doc);
         Ok(Some(PreviewHit {
@@ -2090,10 +2112,8 @@ impl Searcher {
         };
 
         let doc: TantivyDocument = searcher.doc(addr)?;
-        let content = doc
-            .get_first(self.fields.content)
-            .and_then(|v| v.as_str())
-            .unwrap_or_default();
+        let content = content_of(&self.fields, &searcher, &doc)?;
+        let content = &*content;
         let kind = doc
             .get_first(self.fields.kind)
             .and_then(|v| v.as_str())
@@ -3621,6 +3641,7 @@ fn strip_form_feeds_and_adjust_ranges(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::build_schema;
     use tantivy::doc;
 
     #[test]
@@ -4022,6 +4043,7 @@ mod tests {
             fields,
             index_dir: None,
             registered_roots: std::sync::RwLock::new(Vec::new()),
+            links: Default::default(),
         };
 
         let totals = ["n", "n2", "n24"]
@@ -5046,6 +5068,7 @@ mod tests {
             fields,
             index_dir: None,
             registered_roots: std::sync::RwLock::new(Vec::new()),
+            links: Default::default(),
         };
 
         for variant in [
@@ -5247,6 +5270,7 @@ mod tests {
             fields,
             index_dir: None,
             registered_roots: std::sync::RwLock::new(Vec::new()),
+            links: Default::default(),
         };
 
         let pdf_detail = searcher
@@ -5343,6 +5367,7 @@ mod tests {
             fields,
             index_dir: None,
             registered_roots: std::sync::RwLock::new(Vec::new()),
+            links: Default::default(),
         };
 
         let code_fallback = searcher
@@ -5448,6 +5473,7 @@ mod tests {
             fields,
             index_dir: None,
             registered_roots: std::sync::RwLock::new(Vec::new()),
+            links: Default::default(),
         };
 
         let code_detail = searcher
@@ -5540,6 +5566,7 @@ mod tests {
             fields,
             index_dir: None,
             registered_roots: std::sync::RwLock::new(Vec::new()),
+            links: Default::default(),
         };
         let pdf_hits = ram_searcher.search("anchor_hit", 5)?;
         assert_eq!(pdf_hits.len(), 1);
@@ -6078,6 +6105,7 @@ func wire() {
             fields,
             index_dir: None,
             registered_roots: std::sync::RwLock::new(Vec::new()),
+            links: Default::default(),
         };
 
         // (a) .ipynb 不报虚假行号或页码
@@ -6267,6 +6295,7 @@ func wire() {
             fields,
             index_dir: None,
             registered_roots: std::sync::RwLock::new(vec![PathBuf::from(r"D:\workspace\app")]),
+            links: Default::default(),
         };
 
         // P1-13: 未注册远程 UNC 禁止触发磁盘 canonicalize（即使传入不可达 TEST-NET IP 也瞬间纯内存返回）

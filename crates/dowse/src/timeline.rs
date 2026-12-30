@@ -9,7 +9,7 @@ use std::ops::Bound;
 
 use anyhow::{Result, bail};
 use tantivy::collector::{Count, TopDocs};
-use tantivy::query::{AllQuery, BooleanQuery, Occur, Query, RangeQuery, TermQuery};
+use tantivy::query::{BooleanQuery, Occur, Query, RangeQuery, TermQuery};
 use tantivy::schema::{IndexRecordOption, Value};
 use tantivy::{DocAddress, Order, TantivyDocument, Term};
 
@@ -175,7 +175,7 @@ impl Searcher {
         }
 
         let query: Box<dyn Query> = match musts.len() {
-            0 => Box::new(AllQuery),
+            0 => crate::shared_content::files_query(&self.fields),
             1 => musts.pop().expect("刚判定长度为 1").1,
             _ => Box::new(BooleanQuery::new(musts)),
         };
@@ -218,12 +218,8 @@ impl Searcher {
                 .and_then(|v| v.as_i64())
                 .or(fast_mtime)
                 .unwrap_or(0);
-            let content = doc
-                .get_first(self.fields.content)
-                .and_then(|v| v.as_str())
-                .unwrap_or_default();
-
-            let excerpt = extract_leading_excerpt(content, opts.excerpt_chars);
+            let content = crate::shared_content::content_of(&self.fields, &searcher, &doc)?;
+            let excerpt = extract_leading_excerpt(&content, opts.excerpt_chars);
             hits.push(RecentFileHit {
                 path,
                 ext,
@@ -328,6 +324,7 @@ mod tests {
             fields,
             index_dir: None,
             registered_roots: std::sync::RwLock::new(Vec::new()),
+            links: Default::default(),
         };
 
         // 1) 目录前缀隔离 + 最新截图 OCR 查询（kind="image"）

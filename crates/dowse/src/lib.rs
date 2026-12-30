@@ -92,6 +92,7 @@ mod mft;
 mod multi_search;
 mod ocr;
 mod ocr_queue;
+mod ocr_reuse;
 mod ocr_worker;
 mod pinyin;
 mod presets;
@@ -101,6 +102,7 @@ mod roots;
 mod rules;
 mod searcher;
 mod secret_guard;
+mod shared_content;
 mod status;
 mod storage;
 mod subtitles;
@@ -172,7 +174,8 @@ pub use watch::{
 };
 
 use tantivy::schema::{
-    FAST, IndexRecordOption, STORED, STRING, Schema, SchemaBuilder, TextFieldIndexing, TextOptions,
+    FAST, INDEXED, IndexRecordOption, STORED, STRING, Schema, SchemaBuilder, TextFieldIndexing,
+    TextOptions,
 };
 
 /// 索引里每篇文档的字段。
@@ -212,6 +215,19 @@ pub(crate) struct Fields {
     /// 非 CJK 输入即搜辅助字段：存索引期 edge-ngram 前缀，不落 STORED。
     pub name_prefixes: tantivy::schema::Field,
     pub content_prefixes: tantivy::schema::Field,
+    /// 相同正文共享存储的字段（见 [`shared_content`]）；v7 索引没有，正文都写在文件文档里。
+    pub shared: Option<shared_content::SharedFields>,
+}
+
+impl Fields {
+    /// 按一份已打开索引的实际 schema 取字段。共享字段排在最后，其余字段编号不受影响。
+    pub(crate) fn for_index(index: &tantivy::Index) -> Self {
+        let (_, mut fields) = build_schema();
+        if index.schema().get_field(shared_content::BLOB_ID).is_err() {
+            fields.shared = None;
+        }
+        fields
+    }
 }
 
 /// 定义 schema：path/ext/kind 原样存（不分词），name/content 走 jieba 分词，
@@ -263,8 +279,20 @@ pub(crate) fn build_schema() -> (Schema, Fields) {
             .add_text_field("name_prefixes", name_autocomplete_prefix_indexed_only),
         content_prefixes: builder
             .add_text_field("content_prefixes", autocomplete_prefix_indexed_only),
+        shared: Some(shared_content::SharedFields::new(
+            builder.add_u64_field(shared_content::BLOB_ID, INDEXED | FAST),
+            builder.add_u64_field(shared_content::CONTENT_REF, STORED | FAST),
+        )),
     };
     (builder.build(), fields)
+}
+
+/// 新建索引的设置：原文存储用 zstd，比默认的 LZ4 小约三分之一，读取仍然够快。
+pub(crate) fn index_settings() -> tantivy::IndexSettings {
+    tantivy::IndexSettings {
+        docstore_compression: tantivy::store::Compressor::Zstd(Default::default()),
+        ..Default::default()
+    }
 }
 
 /// 索引和查询两侧都要注册同一个分词器：

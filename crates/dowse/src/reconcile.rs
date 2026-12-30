@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use tantivy::collector::DocSetCollector;
-use tantivy::query::AllQuery;
 use tantivy::schema::Value;
 use tantivy::{ReloadPolicy, TantivyDocument};
 
@@ -219,6 +218,7 @@ pub fn reconcile_with_progress(
     if !remove_batch.is_empty() {
         updater.apply_with_progress(&remove_batch, on_progress)?;
     }
+    updater.drop_unused_contents()?;
     Ok(stats)
 }
 
@@ -247,7 +247,10 @@ pub fn reconcile_orphans(roots: &[PathBuf], updater: &mut IndexUpdater) -> Resul
     let searcher = reader.searcher();
     let fields = updater.fields();
 
-    let hits = searcher.search(&AllQuery, &DocSetCollector)?;
+    let hits = searcher.search(
+        &crate::shared_content::files_query(fields),
+        &DocSetCollector,
+    )?;
     let mut batch: Vec<PendingChange> = Vec::new();
     for addr in hits {
         let doc: TantivyDocument = searcher.doc(addr)?;
@@ -316,7 +319,9 @@ fn snapshot_indexed(
             .get_first(fields.size)
             .and_then(|v| v.as_u64())
             .unwrap_or(0);
-        let content_blank = if is_image(&pbuf) || is_pdf(&pbuf) {
+        // 共享的正文一定不是空白，也不是旧版本写下的，不必去取。
+        let shared = crate::shared_content::content_ref(fields, &doc).is_some();
+        let content_blank = if !shared && (is_image(&pbuf) || is_pdf(&pbuf)) {
             doc.get_first(fields.content)
                 .and_then(|v| v.as_str())
                 .is_none_or(|s| s.trim().is_empty())
@@ -329,7 +334,7 @@ fn snapshot_indexed(
                 .unwrap_or_default()
         };
         let subtitles_never_read =
-            subtitles_never_read(&pbuf, text(fields.kind), text(fields.content));
+            !shared && subtitles_never_read(&pbuf, text(fields.kind), text(fields.content));
         let norm_key = crate::meta::normalize_path_key(&pbuf);
         map.insert(
             norm_key,

@@ -258,6 +258,17 @@ impl OcrQueue {
             .map(|p| p.content.clone())
     }
 
+    /// 已成功识别、大小也是 `size` 的其它文件：`(路径, mtime)`。内容可能完全相同。
+    pub(crate) fn recognized_with_size(&self, size: u64) -> Vec<(PathBuf, i64)> {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state
+            .processed
+            .iter()
+            .filter(|(_, p)| p.size == size && p.outcome == OcrOutcome::Ok)
+            .map(|(path, p)| (PathBuf::from(path), p.mtime))
+            .collect()
+    }
+
     /// 把一张图片放进待处理队列（worker 池后台消化）。已经在 pending 里的同路径
     /// 会被新的 (mtime,size) 覆盖——文件在排队等待期间又变了，以最新状态为准。
     /// 若该路径之前记过 `Failed`，一并清掉旧失败记录，等待本次重新识别覆盖。

@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
-use tantivy::{Index, IndexWriter, doc};
+use tantivy::{Index, IndexWriter, TantivyDocument, doc};
 use walkdir::WalkDir;
 
 use crate::cursor::{UsnCursor, VolumeKey};
@@ -509,33 +509,8 @@ pub(crate) fn add_file_document_unchecked_storage(
     }
     let (mtime, size) = file_stat(path).unwrap_or((0, 0));
 
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let ext = path
-        .extension()
-        .map(|e| e.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_default();
-
-    // path_text 是 path 的分词镜像（专供 `path:` 查询），值和 path 完全相同，
-    // 只是走 jieba 分词、不落 STORED；绑一次字符串两处共用，别求两遍。
-    let path_str = path.to_string_lossy().into_owned();
-    writer.add_document(doc!(
-        fields.path => path_str.clone(),
-        fields.name => name.clone(),
-        fields.ext => ext,
-        fields.content => content.clone(),
-        fields.mtime => mtime,
-        fields.size => size,
-        // 文本抽取管线产出 "text"；图片走 add_image_document_with_content，写 "image"。
-        fields.kind => "text",
-        fields.path_text => path_str,
-        fields.name_chars => name.clone(),
-        fields.content_chars => content.clone(),
-        fields.name_prefixes => name,
-        fields.content_prefixes => content,
-    ))?;
+    // 文本抽取管线产出 "text"；图片走 add_ocr_document_with_content，写 "image"。
+    add_document_with_kind(writer, fields, path, mtime, size, "text", &content)?;
     Ok(AddOutcome::Indexed)
 }
 
@@ -640,23 +615,51 @@ fn add_document_with_kind(
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();
 
-    // path_text：path 的分词镜像，值同 path，专供 `path:` 查询（见文本文档那处说明）。
+    // path_text：path 的分词镜像，值和 path 完全相同，专供 `path:` 查询，不落 STORED。
     let path_str = path.to_string_lossy().into_owned();
-    writer.add_document(doc!(
+    let mut file = doc!(
         fields.path => path_str.clone(),
         fields.name => name.clone(),
         fields.ext => ext,
         fields.kind => kind,
-        fields.content => content.to_string(),
         fields.mtime => mtime,
         fields.size => size,
         fields.path_text => path_str,
         fields.name_chars => name.clone(),
-        fields.content_chars => content.to_string(),
         fields.name_prefixes => name,
-        fields.content_prefixes => content.to_string(),
-    ))?;
+    );
+    let shared = fields
+        .shared
+        .as_ref()
+        .and_then(|shared| Some((shared, shared.claim(content)?)));
+    if let Some((shared, (id, is_new))) = shared {
+        if is_new {
+            let mut blob = doc!(
+                fields.kind => crate::shared_content::SHARED_KIND,
+                shared.blob_id => id,
+            );
+            add_content(&mut blob, fields, content);
+            if let Err(err) = writer.add_document(blob) {
+                shared.forget(id);
+                return Err(err.into());
+            }
+        }
+        file.add_u64(shared.content_ref, id);
+    } else {
+        add_content(&mut file, fields, content);
+    }
+    writer.add_document(file)?;
     Ok(())
+}
+
+fn add_content(doc: &mut TantivyDocument, fields: &Fields, content: &str) {
+    for field in [
+        fields.content,
+        fields.content_chars,
+        fields.content_prefixes,
+    ] {
+        doc.add_text(field, content);
+    }
 }
 
 /// 索引提交尾部的顺序不变量：**先**把 OCR 队列状态落盘，**后**提交 tantivy 的
@@ -826,7 +829,7 @@ fn validate_staging_generation(staging_dir: &Path, expected_docs: usize) -> Resu
         "Cannot create a reader for the new index",
         "Impossible de créer un lecteur pour le nouvel index",
     ))?;
-    let actual = reader.searcher().num_docs();
+    let actual = crate::shared_content::file_count(&reader.searcher(), &Fields::for_index(&index))?;
     if actual != expected_docs as u64 {
         bail!(
             "{}",
@@ -1133,14 +1136,18 @@ fn rebuild_index_attempt(
     })?;
 
     let (schema, fields) = build_schema();
-    let index = Index::create_in_dir(staging_dir, schema).with_context(|| {
-        crate::tr!(
-            "初始化暂存索引失败: {}",
-            "Failed to initialize the temporary index: {}",
-            "Échec de l'initialisation de l'index temporaire : {}",
-            staging_dir.display(),
-        )
-    })?;
+    let index = Index::builder()
+        .schema(schema)
+        .settings(crate::index_settings())
+        .create_in_dir(staging_dir)
+        .with_context(|| {
+            crate::tr!(
+                "初始化暂存索引失败: {}",
+                "Failed to initialize the temporary index: {}",
+                "Échec de l'initialisation de l'index temporaire : {}",
+                staging_dir.display(),
+            )
+        })?;
     register_tokenizers(&index);
 
     // 200MB 的写入缓冲：攒满一批才刷盘，比逐篇写快一个量级。
@@ -1694,7 +1701,7 @@ mod tests {
         // 升级场景：旧 schema 版本 + 外接盘未插
         let meta_path = storage.path().join("index-meta.json");
         let mut raw: serde_json::Value = serde_json::from_slice(&std::fs::read(&meta_path)?)?;
-        raw["schema_version"] = serde_json::json!(SCHEMA_VERSION - 1);
+        raw["schema_version"] = serde_json::json!(crate::meta::OLDEST_SCHEMA_VERSION - 1);
         std::fs::write(&meta_path, serde_json::to_vec(&raw)?)?;
         let unplugged = docs.path().join("unplugged");
         std::fs::rename(&usb, &unplugged)?;

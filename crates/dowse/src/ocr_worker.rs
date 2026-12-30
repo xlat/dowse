@@ -13,6 +13,7 @@ use anyhow::Result;
 
 use crate::ocr;
 use crate::ocr_queue::{OcrQueue, PopOutcome};
+use crate::ocr_reuse::FileHashes;
 use crate::updater::IndexUpdater;
 
 /// worker 池线程数范围。设计文档的性能预算按 4 worker 估算（约 30 张/秒吞吐），
@@ -250,6 +251,7 @@ impl OcrPipeline {
         let lifecycle = Arc::new(WorkerPoolLifecycle::new());
         let commit_gate: Arc<CommitGate> = Arc::new(Mutex::new(Some(updater)));
 
+        let hashes = Arc::new(FileHashes::default());
         let handles = (0..worker_count)
             .map(|_| {
                 lifecycle.on_worker_spawn();
@@ -260,6 +262,7 @@ impl OcrPipeline {
                 let counters = counters.clone();
                 let in_flight = in_flight.clone();
                 let shared_batch = shared_batch.clone();
+                let hashes = hashes.clone();
                 let on_progress = on_progress.clone();
                 std::thread::spawn(move || {
                     worker_loop(
@@ -270,6 +273,7 @@ impl OcrPipeline {
                         counters,
                         in_flight,
                         shared_batch,
+                        hashes,
                         on_progress,
                     )
                 })
@@ -429,6 +433,7 @@ fn worker_loop(
     counters: Arc<WorkerCounters>,
     in_flight: Arc<AtomicUsize>,
     shared_batch: Arc<Mutex<SharedOcrBatch>>,
+    hashes: Arc<FileHashes>,
     on_progress: Arc<dyn Fn(usize) + Send + Sync>,
 ) {
     let engine = match ocr::create_engine() {
@@ -519,7 +524,20 @@ fn worker_loop(
                         .mark_dirty_non_item();
                     on_progress(queue.pending_len());
                 } else {
+                    let waiting = shared_batch
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .items
+                        .iter()
+                        .filter(|item| item.2 == size)
+                        .cloned()
+                        .collect();
                     let recognized = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        if let Some(content) =
+                            hashes.find_recognized_copy(&queue, waiting, &path, mtime, size)
+                        {
+                            return Ok(content);
+                        }
                         if ocr::is_pdf(&path) {
                             ocr::recognize_pdf_cancelable(
                                 &engine,
