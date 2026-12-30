@@ -34,6 +34,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Clear message when a result cannot be opened**: The app now says that the drive is not connected, that another drive uses its letter, or that the file was moved or deleted, in the app's language. This used to be shown in Chinese only.
+
 - **Removable drives keep their index**: dowse now remembers which drive each folder was indexed from, using the volume serial number rather than the drive letter. When another drive takes the same letter, its files are neither indexed nor used to remove the documents of the original drive. Unplugging a drive while dowse is running or syncing no longer empties its index, and pictures waiting for OCR are no longer marked as failed. Folders indexed before this change are covered after their next sync, so connect each drive once under its current letter. A reformatted drive counts as a new one: remove its folder and add it again.
 
 - **Quit really quits**: The app now closes within a few seconds. It used to stay in memory until the startup sync was done, which could take minutes when whole drives are indexed. An interrupted sync resumes at the next start.

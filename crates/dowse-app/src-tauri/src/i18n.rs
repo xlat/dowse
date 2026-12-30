@@ -93,6 +93,10 @@ pub struct Strings {
     pub exec_warn_prefix: &'static str,
     pub exec_warn_suffix: &'static str,
     pub script_editor_required_error: &'static str,
+    /// `{}` 处填盘符。
+    pub drive_not_connected_error: &'static str,
+    pub different_drive_error: &'static str,
+    pub file_missing_error: &'static str,
 }
 
 const ZH: Strings = Strings {
@@ -129,6 +133,9 @@ const ZH: Strings = Strings {
     exec_warn_prefix: "即将直接运行可执行文件或脚本：\n\n",
     exec_warn_suffix: "\n\n运行不受信任的脚本可能修改系统或带来安全风险。确定要执行吗？",
     script_editor_required_error: "已拦截直接运行脚本或可执行文件；请在「设置 → 通用」中配置文本编辑器后再查看源码。",
+    drive_not_connected_error: "磁盘 {} 未连接",
+    different_drive_error: "{} 现在是另一个磁盘，请连接这个文件所在的磁盘",
+    file_missing_error: "文件已被移动或删除",
 };
 
 const EN: Strings = Strings {
@@ -165,6 +172,9 @@ const EN: Strings = Strings {
     exec_warn_prefix: "You are about to execute a script or program:\n\n",
     exec_warn_suffix: "\n\nRunning untrusted scripts or executables can harm your system. Do you want to run it?",
     script_editor_required_error: "Blocked direct execution of script or executable file. Configure a text editor in Settings → General to inspect it safely.",
+    drive_not_connected_error: "drive {} is not connected",
+    different_drive_error: "{} is now a different drive. Connect the drive that holds this file",
+    file_missing_error: "the file was moved or deleted",
 };
 
 /// 当前语言对应的整张文案表。

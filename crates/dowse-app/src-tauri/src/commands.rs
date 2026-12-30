@@ -229,7 +229,7 @@ pub async fn detect_line_editor(app: tauri::AppHandle) -> Result<Option<String>,
 
 /// 校验所有打开/定位命令传入的本地文件路径：
 /// - 拒绝空串、控制字符与相对路径（强制 `Path::new(path).is_absolute()`，阻断 `-` 命令行选项注入与 `http:`/`ms-msdt:` 协议注入）；
-/// - 要求磁盘上确为已存在的普通文件（`is_file()`）。
+/// - 要求磁盘上确为已存在的普通文件（`is_file()`），并且所在的盘就是当初索引的那一个。
 fn validate_local_file_target(raw: &str) -> Result<&Path, String> {
     if raw.is_empty() || raw.chars().any(|c| matches!(c, '\0' | '\r' | '\n')) {
         return Err("目标文件路径无效".to_string());
@@ -241,10 +241,40 @@ fn validate_local_file_target(raw: &str) -> Result<&Path, String> {
     if !path.is_absolute() {
         return Err("仅允许打开本地绝对文件路径".to_string());
     }
+    // 盘符被别的盘占用时，同一路径下可能碰巧有另一个文件，不能打开它。
+    if let Ok(index_dir) = crate::config::index_dir()
+        && let Some(message) = unavailable_message(dowse::path_availability(&index_dir, path), path)
+    {
+        return Err(message);
+    }
     if !path.is_file() {
-        return Err("目标文件不存在".to_string());
+        return Err(crate::i18n::strings().file_missing_error.to_string());
     }
     Ok(path)
+}
+
+/// 文件打不开的原因，写给用户看；能打开时为 `None`。
+fn unavailable_message(availability: dowse::PathAvailability, path: &Path) -> Option<String> {
+    use dowse::PathAvailability as A;
+    let strings = crate::i18n::strings();
+    let drive = || drive_label(path);
+    match availability {
+        A::Available => None,
+        A::DriveNotConnected => Some(strings.drive_not_connected_error.replace("{}", &drive())),
+        A::DifferentDrive => Some(strings.different_drive_error.replace("{}", &drive())),
+        A::Missing => Some(strings.file_missing_error.to_string()),
+    }
+}
+
+/// `E:`；网络路径是 `\\server\share`。
+fn drive_label(path: &Path) -> String {
+    let clean = dowse::display_path(&path.to_string_lossy());
+    match Path::new(&clean).components().next() {
+        Some(std::path::Component::Prefix(prefix)) => {
+            prefix.as_os_str().to_string_lossy().into_owned()
+        }
+        _ => clean,
+    }
 }
 
 /// 判断目标路径是否命中可直接由 Windows Shell 解释执行的高危脚本/可执行文件扩展名集合
@@ -1748,6 +1778,25 @@ mod tests {
                 "must reject unsafe or non-file target: {bad}"
             );
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn unavailable_files_say_why() {
+        use dowse::PathAvailability as A;
+        let file = Path::new(r"\\?\E:\photos\a.jpg");
+        assert_eq!(unavailable_message(A::Available, file), None);
+        for availability in [A::DriveNotConnected, A::DifferentDrive] {
+            let message = unavailable_message(availability, file).unwrap();
+            assert!(
+                message.contains("E:") && !message.contains("{}"),
+                "{message}"
+            );
+            assert!(!message.contains(r"\\?\"), "{message}");
+        }
+        let missing = unavailable_message(A::Missing, file).unwrap();
+        assert_eq!(missing, crate::i18n::strings().file_missing_error);
+        assert_eq!(drive_label(Path::new(r"\\nas\media\a.jpg")), r"\\nas\media");
     }
 
     #[test]
