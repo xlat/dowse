@@ -8,15 +8,22 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- **Accent-insensitive search**: Latin and Greek diacritics, ligatures (`œ`, `æ`) and letters such as `ł`, `ø`, `đ`, `ß` are now folded in filenames, body text, `path:` / `text:` filters, quoted phrases and highlighting, so `resume` finds `résumé`, `coeur` finds `cœur`, and vice versa. Decomposed (NFD) names copied from macOS match too, Cyrillic included; Cyrillic letters such as `й` stay distinct from `и`. When a query has accents, exact matches rank first. No rebuild is required: existing indexes keep working and new or changed files are covered automatically. To cover files that are already indexed, use **Rebuild all folders** in the app or run `dowse roots rebuild`.
-
-- **`dowse roots rebuild`**: Rebuilds every registered folder in one pass, keeping per-folder options.
-
 - **CLI in English and French**: Messages, errors, logs and `--help` are now available in English and French as well as Chinese. The CLI follows the Windows display language (English when it is neither Chinese nor French); override it with `--lang en|fr|zh` or the `DOWSE_LANG` environment variable. The desktop app and the text returned by MCP tools are unchanged.
+
+## [1.5.3] - 2026-12-31
+
+### Added
+
+- **Accent-insensitive search (#124)**: Latin and Greek diacritics, ligatures (`œ`, `æ`) and letters such as `ł`, `ø`, `đ`, `ß` are now folded in filenames, body text, `path:` / `text:` filters, quoted phrases and highlighting, so `resume` finds `résumé`, `coeur` finds `cœur`, and vice versa. Decomposed (NFD) names copied from macOS match too, Cyrillic included; Cyrillic letters such as `й` stay distinct from `и`. When a query has accents, exact matches rank first. No rebuild is required: existing indexes keep working and new or changed files are covered automatically. To cover files that are already indexed, use **Rebuild all folders** in the app or run `dowse roots rebuild`. Thanks to `@xlat`!
+
+- **`dowse roots rebuild` (#124)**: Rebuilds every registered folder in one pass, keeping per-folder options.
 
 ### Fixed
 
-- **Rebuilding all folders no longer loses folders**: In the app and the CLI, all folders are now rebuilt into one new index that replaces the old one only when complete. Quitting midway keeps the full folder list, and folders on disconnected drives stay registered with their options.
+- **Rebuilding all folders no longer loses folders (#124)**: In the app and the CLI, all folders are now rebuilt into one new index that replaces the old one only when complete. Quitting midway keeps the full folder list, and folders on disconnected drives stay registered with their options.
+- **Memory use while adding or syncing a folder (#127)**: Every added or changed file or folder kept about 1 MB or more in memory until the index was saved, so a drive with tens of thousands of files could use 20 GB or more. Adding 1,000 small files now peaks at about 50 MB instead of 1.1 GB. Thanks to `@xlat`!
+- **No more endless updates when the index is on a watched drive (#127)**: Saving the index changed files that Dowse was watching, which made it save again, over and over. Dowse now ignores changes to its own index files (including Windows 8.3 short-path aliases).
+- **Hardening, security & dependency updates**: Hardened cross-process storage locks, watcher resilience, PDF/Office parsing, OCR crash recovery, search ranking, MCP security, and desktop security (`e515b8a`); fixed Windows 8.3 short-path deduplication in `OcrQueue`; updated `zbus` to `5.19.2` for `RUSTSEC-2026-0724` along with npm/cargo minor and patch dependency updates (#122, #123); and satisfied Rust 1.101 clippy checks.
 
 ## [1.5.2] - 2026-12-24
 
@@ -632,7 +639,8 @@ Withdrawn due to window reactivation and Escape regressions; superseded by 1.2.1
 - Fixed a slice panic caused by overlapping jieba segments in highlight ranges.
 - The index root directory is no longer skipped by exclusion rules.
 
-[Unreleased]: https://github.com/ltspace/dowse/compare/v1.5.2...HEAD
+[Unreleased]: https://github.com/ltspace/dowse/compare/v1.5.3...HEAD
+[1.5.3]: https://github.com/ltspace/dowse/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/ltspace/dowse/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/ltspace/dowse/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/ltspace/dowse/compare/v1.4.0...v1.5.0
