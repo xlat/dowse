@@ -342,7 +342,7 @@ impl OcrPipeline {
                     &self.on_progress,
                 );
             } else if let Err(err) = self.queue.save() {
-                crate::diag::log_warn("ocr", tr!("OCR 管线停止时队列落盘失败: {err:#}", err = err));
+                crate::diag::log_warn("ocr", tr!("OCR 管线停止时队列落盘失败: {err:#}"));
             }
         }
     }
@@ -388,7 +388,7 @@ fn maybe_flush_shared(
     if let Some(mut to_commit) = items {
         flush_batch(&mut to_commit, queue, updater, counters, on_progress);
     } else if dirty_only && let Err(err) = queue.save() {
-        crate::diag::log_warn("ocr", tr!("OCR 队列进度落盘失败: {err:#}", err = err));
+        crate::diag::log_warn("ocr", tr!("OCR 队列进度落盘失败: {err:#}"));
     }
 }
 
@@ -423,10 +423,7 @@ fn worker_loop(
         Err(err) => {
             crate::diag::log_error(
                 "ocr",
-                tr!(
-                    "OCR worker 创建引擎失败，该 worker 退出: {err:#}",
-                    err = err
-                ),
+                tr!("OCR worker 创建引擎失败，该 worker 退出: {err:#}"),
             );
             return;
         }
@@ -551,8 +548,7 @@ fn worker_loop(
                                 "ocr",
                                 tr!(
                                     "OCR 识别出错，记为失败（本次跳过，重建时可重试）{}: {err:#}",
-                                    crate::display_path(&path.to_string_lossy()),
-                                    err = err
+                                    crate::display_path(&path.to_string_lossy())
                                 ),
                             );
                             queue.mark_failed(path, mtime, size);
@@ -569,8 +565,7 @@ fn worker_loop(
                                 "ocr",
                                 tr!(
                                     "OCR worker 捕获单文件识别 panic，已隔离标记失败 {}: {msg}",
-                                    crate::display_path(&path.to_string_lossy()),
-                                    msg = msg
+                                    crate::display_path(&path.to_string_lossy())
                                 ),
                             );
                             queue.mark_failed(path, mtime, size);
@@ -686,8 +681,7 @@ fn flush_batch(
                 "ocr",
                 tr!(
                     "OCR 批量结果写入索引失败，{} 张退回队列下次重试: {err:#}",
-                    items.len(),
-                    err = err
+                    items.len()
                 ),
             );
             for (path, mtime, size, _content) in items {
@@ -697,7 +691,7 @@ fn flush_batch(
     }
 
     if let Err(err) = queue.save() {
-        crate::diag::log_warn("ocr", tr!("OCR 队列进度落盘失败: {err:#}", err = err));
+        crate::diag::log_warn("ocr", tr!("OCR 队列进度落盘失败: {err:#}"));
     }
 
     on_progress(queue.pending_len());

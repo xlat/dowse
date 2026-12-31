@@ -762,8 +762,7 @@ fn sync_inflight_sidecar(index_dir: &Path, state: &QueueState) {
             "ocr",
             tr!(
                 "写入 OCR 在途崩溃账本失败 {}: {err}",
-                crate::display_path(&sidecar_path.to_string_lossy()),
-                err = err
+                crate::display_path(&sidecar_path.to_string_lossy())
             ),
         );
     }
@@ -843,8 +842,7 @@ fn load_state(index_dir: &Path) -> QueueState {
                     "ocr",
                     tr!(
                         "OCR 队列状态解析失败，按空队列处理 {}: {err}",
-                        crate::display_path(&path.to_string_lossy()),
-                        err = err
+                        crate::display_path(&path.to_string_lossy())
                     ),
                 );
                 QueueState::default()

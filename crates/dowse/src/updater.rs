@@ -863,11 +863,7 @@ impl IndexUpdater {
                     crate::diag::log_warn(
                         "updater",
                         tr!(
-                            "索引写入端撞上瞬时的杀软扫描冲突（第 {attempt}/{WRITER_RETRIES} 次，等待 {delay:?} 后重开写入端重试）: {err:#}",
-                            attempt = attempt,
-                            WRITER_RETRIES = WRITER_RETRIES,
-                            delay = delay,
-                            err = err
+                            "索引写入端撞上瞬时的杀软扫描冲突（第 {attempt}/{WRITER_RETRIES} 次，等待 {delay:?} 后重开写入端重试）: {err:#}"
                         ),
                     );
                     std::thread::sleep(delay);
@@ -898,10 +894,7 @@ impl IndexUpdater {
                     drop(old_writer);
                     crate::diag::log_warn(
                         "updater",
-                        tr!(
-                            "旧写入端 rollback 失败，已丢弃并改用重开恢复: {rb_err:#}",
-                            rb_err = rb_err
-                        ),
+                        tr!("旧写入端 rollback 失败，已丢弃并改用重开恢复: {rb_err:#}"),
                     );
                     std::thread::sleep(WRITER_OPEN_RETRY_DELAY);
                     self.writer = Some(self.open_fresh_writer()?);
@@ -916,10 +909,7 @@ impl IndexUpdater {
         {
             crate::diag::log_warn(
                 "updater",
-                tr!(
-                    "重开写入端后清理残留段文件失败（继续重试）: {gc_err:#}",
-                    gc_err = gc_err
-                ),
+                tr!("重开写入端后清理残留段文件失败（继续重试）: {gc_err:#}"),
             );
         }
         self.sync_known_contents()
