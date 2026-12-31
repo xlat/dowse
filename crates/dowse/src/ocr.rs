@@ -53,11 +53,7 @@ pub(crate) fn validate_ocr_image_dimensions(
 ) -> anyhow::Result<()> {
     if raw_w == 0 || raw_h == 0 || oriented_w == 0 || oriented_h == 0 {
         anyhow::bail!(tr!(
-            "图片像素尺寸非法（存在 0 边长: raw={raw_w}x{raw_h}, oriented={oriented_w}x{oriented_h}）",
-            raw_w = raw_w,
-            raw_h = raw_h,
-            oriented_w = oriented_w,
-            oriented_h = oriented_h
+            "图片像素尺寸非法（存在 0 边长: raw={raw_w}x{raw_h}, oriented={oriented_w}x{oriented_h}）"
         ));
     }
     if raw_w > MAX_OCR_IMAGE_DIMENSION
@@ -66,24 +62,14 @@ pub(crate) fn validate_ocr_image_dimensions(
         || oriented_h > MAX_OCR_IMAGE_DIMENSION
     {
         anyhow::bail!(tr!(
-            "图片单边像素超过安全上限 {MAX_OCR_IMAGE_DIMENSION} (raw={raw_w}x{raw_h}, oriented={oriented_w}x{oriented_h})",
-            MAX_OCR_IMAGE_DIMENSION = MAX_OCR_IMAGE_DIMENSION,
-            raw_w = raw_w,
-            raw_h = raw_h,
-            oriented_w = oriented_w,
-            oriented_h = oriented_h
+            "图片单边像素超过安全上限 {MAX_OCR_IMAGE_DIMENSION} (raw={raw_w}x{raw_h}, oriented={oriented_w}x{oriented_h})"
         ));
     }
     let raw_pixels = (raw_w as u64) * (raw_h as u64);
     let oriented_pixels = (oriented_w as u64) * (oriented_h as u64);
     if raw_pixels > MAX_OCR_IMAGE_PIXELS || oriented_pixels > MAX_OCR_IMAGE_PIXELS {
         anyhow::bail!(tr!(
-            "图片总像素超过安全上限 {MAX_OCR_IMAGE_PIXELS} (raw={raw_w}x{raw_h}, oriented={oriented_w}x{oriented_h})",
-            MAX_OCR_IMAGE_PIXELS = MAX_OCR_IMAGE_PIXELS,
-            raw_w = raw_w,
-            raw_h = raw_h,
-            oriented_w = oriented_w,
-            oriented_h = oriented_h
+            "图片总像素超过安全上限 {MAX_OCR_IMAGE_PIXELS} (raw={raw_w}x{raw_h}, oriented={oriented_w}x{oriented_h})"
         ));
     }
     Ok(())
@@ -522,9 +508,7 @@ mod engine_impl {
     pub fn create_engine() -> anyhow::Result<Engine> {
         OcrEngine::TryCreateFromUserProfileLanguages()
             .map(Engine)
-            .map_err(|e| {
-                anyhow::anyhow!(tr!("创建 OCR 引擎失败（可能没有任何语言包）: {e}", e = e))
-            })
+            .map_err(|e| anyhow::anyhow!(tr!("创建 OCR 引擎失败（可能没有任何语言包）: {e}")))
     }
 
     /// 用标准 Win32 文件 I/O 读取受体积上限约束的字节，避开
@@ -535,26 +519,21 @@ mod engine_impl {
     ///
     /// 读完即关闭文件句柄，解码/渲染和 OCR 期间不占用源文件锁。
     fn read_bounded_bytes(path: &Path, max_bytes: u64, label: &str) -> anyhow::Result<Vec<u8>> {
-        let file = std::fs::File::open(path)
-            .with_context(|| tr!("打开{label}失败 {}", path.display(), label = label))?;
+        let file =
+            std::fs::File::open(path).with_context(|| tr!("打开{label}失败 {}", path.display()))?;
         let len = file
             .metadata()
-            .with_context(|| tr!("读取{label}元数据失败 {}", path.display(), label = label))?
+            .with_context(|| tr!("读取{label}元数据失败 {}", path.display()))?
             .len();
         if len > max_bytes {
-            anyhow::bail!(tr!(
-                "{label}体积超过上限 {} ({len} bytes)",
-                path.display(),
-                label = label,
-                len = len
-            ));
+            anyhow::bail!(tr!("{label}体积超过上限 {} ({len} bytes)", path.display()));
         }
         let mut buf = Vec::with_capacity(len as usize);
         file.take(max_bytes.saturating_add(1))
             .read_to_end(&mut buf)
-            .with_context(|| tr!("读取{label}字节失败 {}", path.display(), label = label))?;
+            .with_context(|| tr!("读取{label}字节失败 {}", path.display()))?;
         if buf.len() as u64 > max_bytes {
-            anyhow::bail!(tr!("{label}体积超过上限 {}", path.display(), label = label));
+            anyhow::bail!(tr!("{label}体积超过上限 {}", path.display()));
         }
         Ok(buf)
     }
@@ -632,12 +611,12 @@ mod engine_impl {
                 WINRT_STEP_TIMEOUT,
             )
             .map_err(|e| e.into_anyhow(|| tr!("解码图片失败 {}", path.display())))?;
-            let orig_w = decoder.OrientedPixelWidth().map_err(|e| {
-                anyhow::anyhow!(tr!("读取图片宽度失败 {}: {e}", path.display(), e = e))
-            })?;
-            let orig_h = decoder.OrientedPixelHeight().map_err(|e| {
-                anyhow::anyhow!(tr!("读取图片高度失败 {}: {e}", path.display(), e = e))
-            })?;
+            let orig_w = decoder
+                .OrientedPixelWidth()
+                .map_err(|e| anyhow::anyhow!(tr!("读取图片宽度失败 {}: {e}", path.display())))?;
+            let orig_h = decoder
+                .OrientedPixelHeight()
+                .map_err(|e| anyhow::anyhow!(tr!("读取图片高度失败 {}: {e}", path.display())))?;
             let raw_w = decoder.PixelWidth().unwrap_or(orig_w);
             let raw_h = decoder.PixelHeight().unwrap_or(orig_h);
             super::validate_ocr_image_dimensions(raw_w, raw_h, orig_w, orig_h)
@@ -662,9 +641,7 @@ mod engine_impl {
                     result.map_err(|e| e.into_anyhow(|| tr!("OCR 识别失败 {}", path.display())))?;
                 return Ok(result
                     .Text()
-                    .map_err(|e| {
-                        anyhow::anyhow!(tr!("读取 OCR 文本失败 {}: {e}", path.display(), e = e))
-                    })?
+                    .map_err(|e| anyhow::anyhow!(tr!("读取 OCR 文本失败 {}: {e}", path.display())))?
                     .to_string_lossy());
             }
 
@@ -674,7 +651,7 @@ mod engine_impl {
                     return Err(anyhow::Error::new(super::OcrCancelledError));
                 }
                 let transform = BitmapTransform::new().map_err(|e| {
-                    anyhow::anyhow!(tr!("创建图片裁剪变换失败 {}: {e}", path.display(), e = e))
+                    anyhow::anyhow!(tr!("创建图片裁剪变换失败 {}: {e}", path.display()))
                 })?;
                 if plan.needs_scale {
                     let (sw, sh) = if exif_swapped {
@@ -683,15 +660,15 @@ mod engine_impl {
                         (plan.scaled_w, plan.scaled_h)
                     };
                     transform.SetScaledWidth(sw).map_err(|e| {
-                        anyhow::anyhow!(tr!("设置缩放宽度失败 {}: {e}", path.display(), e = e))
+                        anyhow::anyhow!(tr!("设置缩放宽度失败 {}: {e}", path.display()))
                     })?;
                     transform.SetScaledHeight(sh).map_err(|e| {
-                        anyhow::anyhow!(tr!("设置缩放高度失败 {}: {e}", path.display(), e = e))
+                        anyhow::anyhow!(tr!("设置缩放高度失败 {}: {e}", path.display()))
                     })?;
                     transform
                         .SetInterpolationMode(BitmapInterpolationMode::Fant)
                         .map_err(|e| {
-                            anyhow::anyhow!(tr!("设置缩放插值失败 {}: {e}", path.display(), e = e))
+                            anyhow::anyhow!(tr!("设置缩放插值失败 {}: {e}", path.display()))
                         })?;
                 }
                 transform
@@ -702,7 +679,7 @@ mod engine_impl {
                         Height: tile.h,
                     })
                     .map_err(|e| {
-                        anyhow::anyhow!(tr!("设置切片区域失败 {}: {e}", path.display(), e = e))
+                        anyhow::anyhow!(tr!("设置切片区域失败 {}: {e}", path.display()))
                     })?;
 
                 let bitmap = wait_winrt_op(
@@ -740,7 +717,7 @@ mod engine_impl {
                     })
                 })?;
                 tile_groups.push(extract_ocr_lines(&ocr_res).map_err(|e| {
-                    anyhow::anyhow!(tr!("提取切片 OCR 行失败 {}: {e}", path.display(), e = e))
+                    anyhow::anyhow!(tr!("提取切片 OCR 行失败 {}: {e}", path.display()))
                 })?);
             }
             Ok(super::merge_tile_ocr_lines(&tile_groups))
@@ -863,13 +840,13 @@ mod engine_impl {
 
         let run_res = (|| -> anyhow::Result<String> {
             if pdf_doc.IsPasswordProtected().map_err(|e| {
-                anyhow::anyhow!(tr!("检查 PDF 加密属性失败 {}: {e}", path.display(), e = e))
+                anyhow::anyhow!(tr!("检查 PDF 加密属性失败 {}: {e}", path.display()))
             })? {
                 return Ok(String::new());
             }
-            let total_pages = pdf_doc.PageCount().map_err(|e| {
-                anyhow::anyhow!(tr!("读取 PDF 页数失败 {}: {e}", path.display(), e = e))
-            })?;
+            let total_pages = pdf_doc
+                .PageCount()
+                .map_err(|e| anyhow::anyhow!(tr!("读取 PDF 页数失败 {}: {e}", path.display())))?;
             let pages_to_ocr = total_pages.min(super::MAX_SCANNED_PDF_PAGES);
             let mut page_texts = Vec::with_capacity(pages_to_ocr as usize);
             for page_idx in 0..pages_to_ocr {

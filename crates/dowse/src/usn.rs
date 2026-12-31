@@ -108,7 +108,7 @@ fn create_journal(handle: HANDLE) -> windows::core::Result<()> {
 /// meta.json——后面每次启动就能从这个基线开始回放追平（设计文档第四节）。
 pub(crate) fn snapshot_journal(volume: &VolumeKey) -> Result<UsnCursor> {
     let handle = volume::open_volume_handle(volume)
-        .map_err(|e| anyhow::anyhow!(tr!("打开卷句柄失败: {e}", e = e)))?;
+        .map_err(|e| anyhow::anyhow!(tr!("打开卷句柄失败: {e}")))?;
     let _guard = scopeguard(handle);
     let data = query_or_create_journal(handle)
         .context(crate::i18n::tr_str("查询/创建 USN Journal 失败"))?;
@@ -167,7 +167,7 @@ fn read_journal_batch(
             None,
         )
     }
-    .map_err(|e| anyhow::anyhow!(tr!("FSCTL_READ_USN_JOURNAL 失败: {e}", e = e)))?;
+    .map_err(|e| anyhow::anyhow!(tr!("FSCTL_READ_USN_JOURNAL 失败: {e}")))?;
 
     if (bytes_returned as usize) < 8 {
         return Ok(JournalReadBatch {
@@ -452,7 +452,7 @@ pub(crate) fn catchup(
     updater: &mut IndexUpdater,
 ) -> Result<(CatchupStats, UsnCursor)> {
     let handle = crate::volume::open_volume_handle(volume)
-        .map_err(|e| anyhow::anyhow!(tr!("打开卷句柄失败: {e}", e = e)))?;
+        .map_err(|e| anyhow::anyhow!(tr!("打开卷句柄失败: {e}")))?;
     let _guard = scopeguard(handle);
 
     let live = query_journal(handle).context(crate::i18n::tr_str("查询 USN Journal 失败"))?;
@@ -545,7 +545,7 @@ pub(crate) fn bootstrap_fast_roots(
             return Ok(starts);
         }
         let handle = volume::open_volume_handle(&vol)
-            .map_err(|e| anyhow::anyhow!(tr!("打开卷句柄失败 {vol}: {e}", vol = vol, e = e)))?;
+            .map_err(|e| anyhow::anyhow!(tr!("打开卷句柄失败 {vol}: {e}")))?;
         let live = query_journal(handle).context(crate::i18n::tr_str("查询 USN Journal 失败"))?;
         unsafe {
             let _ = CloseHandle(handle);
@@ -558,13 +558,12 @@ pub(crate) fn bootstrap_fast_roots(
         let start = match usable_cursor {
             Some(cursor) => {
                 let (mut table, _files, stats) = crate::mft::enumerate(&vol, &vol_roots)
-                    .with_context(|| tr!("游标补账前的 MFT 枚举失败: {vol}", vol = vol))?;
+                    .with_context(|| tr!("游标补账前的 MFT 枚举失败: {vol}"))?;
                 crate::diag::log_info(
                     "usn",
                     tr!(
                         "{vol}: 游标有效，MFT 重建路径表（{} 条）后按游标回放补账",
-                        stats.matched,
-                        vol = vol
+                        stats.matched
                     ),
                 );
                 let (catchup_stats, new_cursor) = {
@@ -578,8 +577,7 @@ pub(crate) fn bootstrap_fast_roots(
                         catchup_stats.records_read,
                         catchup_stats.upserted,
                         catchup_stats.removed,
-                        catchup_stats.skipped,
-                        vol = vol
+                        catchup_stats.skipped
                     ),
                 );
                 crate::meta::save_usn_cursor_if_generation(
@@ -597,10 +595,7 @@ pub(crate) fn bootstrap_fast_roots(
             None => {
                 crate::diag::log_info(
                     "usn",
-                    tr!(
-                        "{vol}: 无可用游标（首次启动或已过期），退回 mtime 全扫对账",
-                        vol = vol
-                    ),
+                    tr!("{vol}: 无可用游标（首次启动或已过期），退回 mtime 全扫对账"),
                 );
                 for root in &vol_roots {
                     if stop.load(Ordering::Relaxed) {
@@ -612,14 +607,13 @@ pub(crate) fn bootstrap_fast_roots(
                             "usn",
                             tr!(
                                 "启动对账 {} 失败: {err:#}",
-                                crate::display_path(&root.to_string_lossy()),
-                                err = err
+                                crate::display_path(&root.to_string_lossy())
                             ),
                         );
                     }
                 }
                 let (table, _files, stats) = crate::mft::enumerate(&vol, &vol_roots)
-                    .with_context(|| tr!("建立快速路径基线的 MFT 枚举失败: {vol}", vol = vol))?;
+                    .with_context(|| tr!("建立快速路径基线的 MFT 枚举失败: {vol}"))?;
                 let fresh_cursor = UsnCursor {
                     journal_id: live.UsnJournalID,
                     next_usn: live.NextUsn,
@@ -628,8 +622,7 @@ pub(crate) fn bootstrap_fast_roots(
                     "usn",
                     tr!(
                         "{vol}: 已建立新的 USN 游标基线（MFT 重建路径表 {} 条）",
-                        stats.matched,
-                        vol = vol
+                        stats.matched
                     ),
                 );
                 crate::meta::save_usn_cursor_if_generation(
@@ -751,16 +744,14 @@ impl EventSource for UsnEventSource {
             let Some(start) = starts.remove(&vol) else {
                 crate::diag::log_warn(
                     "usn",
-                    tr!(
-                        "USN 事件源：{vol} 没有可用的起始状态（未做过 MFT 枚举/游标补账），跳过",
-                        vol = vol
-                    ),
+                    tr!("USN 事件源：{vol} 没有可用的起始状态（未做过 MFT 枚举/游标补账），跳过"),
                 );
                 continue;
             };
-            let handle = SendHandle(volume::open_volume_handle(&vol).map_err(|e| {
-                anyhow::anyhow!(tr!("打开卷句柄失败 {vol}: {e}", vol = vol, e = e))
-            })?);
+            let handle = SendHandle(
+                volume::open_volume_handle(&vol)
+                    .map_err(|e| anyhow::anyhow!(tr!("打开卷句柄失败 {vol}: {e}")))?,
+            );
             let tx = tx.clone();
             let reader_stop = reader_stop.clone();
             let external_stop = self.external_stop.clone();
@@ -818,15 +809,11 @@ fn run_reader_loop(
                 }
                 crate::diag::log_warn(
                     "usn",
-                    tr!(
-                        "USN Journal 读取出错（{vol}）：{err:#}，退出快车道并触发慢车道降级补账",
-                        vol = vol,
-                        err = err
-                    ),
+                    tr!("USN Journal 读取出错（{vol}）：{err:#}，退出快车道并触发慢车道降级补账"),
                 );
                 let mut slot = fatal_error.lock().unwrap_or_else(|e| e.into_inner());
                 if slot.is_none() {
-                    *slot = Some(err.context(tr!("USN Journal 运行期读取失败 ({vol})", vol = vol)));
+                    *slot = Some(err.context(tr!("USN Journal 运行期读取失败 ({vol})")));
                 }
                 reader_stop.store(true, Ordering::Relaxed);
                 break;

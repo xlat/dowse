@@ -350,8 +350,7 @@ pub fn load_rules(index_dir: &Path) -> IndexRules {
                 "rules",
                 tr!(
                     "规则文件 {} 解析失败，本次回落到默认规则: {err}",
-                    crate::display_path(&path.to_string_lossy()),
-                    err = err
+                    crate::display_path(&path.to_string_lossy())
                 ),
             );
             IndexRules::default()

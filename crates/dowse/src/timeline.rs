@@ -109,11 +109,7 @@ impl Searcher {
         if let (Some(since), Some(until)) = (opts.since_unix_ms, opts.until_unix_ms)
             && since > until
         {
-            bail!(tr!(
-                "起始时间 ({since}) 不能晚于截止时间 ({until})",
-                since = since,
-                until = until
-            ));
+            bail!(tr!("起始时间 ({since}) 不能晚于截止时间 ({until})"));
         }
 
         let mut musts: Vec<(Occur, Box<dyn Query>)> = Vec::new();
@@ -149,8 +145,7 @@ impl Searcher {
                 }
                 other => {
                     bail!(tr!(
-                        "未知的 kind 值 \"{other}\"，只支持 \"image\" / \"text\" / \"all\"",
-                        other = other
+                        "未知的 kind 值 \"{other}\"，只支持 \"image\" / \"text\" / \"all\""
                     ))
                 }
             }

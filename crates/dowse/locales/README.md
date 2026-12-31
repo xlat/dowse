@@ -8,7 +8,7 @@ One file per language: `en.po`, `fr.po`. They hold every message, error, log lin
 
 ## Adding or changing a text in the code
 
-Write it in Chinese: `tr!("文档总数: {}", count)` with values, `tr_str("索引规则:")` without. A variable named inside the text must also be passed: `tr!("失败: {e}", e = e)`.
+Write it in Chinese: `tr!("文档总数: {}", count)` with values, `tr_str("索引规则:")` without. Variables can be named inside the text: `tr!("失败: {e}")`.
 
 `cargo test -p dowse --bin dowse translations` then lists the entries to add to the `.po` files and those no longer used.
 
