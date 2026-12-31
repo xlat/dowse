@@ -8,10 +8,6 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- **Accent-insensitive search**: Latin and Greek diacritics, ligatures (`œ`, `æ`) and letters such as `ł`, `ø`, `đ`, `ß` are now folded in filenames, body text, `path:` / `text:` filters, quoted phrases and highlighting, so `resume` finds `résumé`, `coeur` finds `cœur`, and vice versa. Decomposed (NFD) names copied from macOS match too, Cyrillic included; Cyrillic letters such as `й` stay distinct from `и`. When a query has accents, exact matches rank first. No rebuild is required: existing indexes keep working and new or changed files are covered automatically. To cover files that are already indexed, use **Rebuild all folders** in the app or run `dowse roots rebuild`.
-
-- **`dowse roots rebuild`**: Rebuilds every registered folder in one pass, keeping per-folder options.
-
 - **Video and audio files in search**: Videos (`mp4`, `mkv`, `webm`…) and audio files (`mp3`, `flac`, `opus`…) can now be found by file name and by the names of their two closest folders. Audio and picture data and tags are not read, so there is no size limit. The app has new **Videos** and **Audio** filters, and MCP `recent_files` accepts `kind="video"` / `"audio"`. No rebuild is needed: existing folders are completed by the startup sync, or by `dowse roots reconcile` (required when dowse runs as administrator). To leave these files out, add their extensions to the excluded extensions.
 
 - **Subtitles embedded in videos**: Text subtitles inside `mkv`, `webm`, `mp4`, `m4v` and `mov` files (SubRip, ASS/SSA, WebVTT, `mov_text`; all languages) are now searchable. ffmpeg is not needed. Image-based subtitles (PGS, VobSub) and separate subtitle files are not read. Videos indexed before this change are read once by the next full sync; run `dowse roots reconcile` if dowse runs as administrator.
@@ -35,9 +31,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - **Faster, lighter folder sync**: Comparing a folder with the index no longer reads the stored text of every file, and keeps a short fingerprint per file in memory instead of its full path. OCR keeps running while a drive is being compared.
+
 - **Files without text are not retried on every sync**: Files Dowse could not get any text from were read again and counted as added each time. They are now tried again only when the file, the rules or the Dowse version changes.
-- **Memory use while adding or syncing a folder**: Every added or changed file or folder kept about 1 MB or more in memory until the index was saved, so a drive with tens of thousands of files could use 20 GB or more. Adding 1,000 small files now peaks at about 50 MB instead of 1.1 GB.
-- **No more endless updates when the index is on a watched drive**: Saving the index changed files that Dowse was watching, which made it save again, over and over. Dowse now ignores changes to its own index files.
+
 - **Clear message when a result cannot be opened**: The app now says that the drive is not connected, that another drive uses its letter, or that the file was moved or deleted, in the app's language. This used to be shown in Chinese only.
 
 - **Removable drives keep their index**: dowse now remembers which drive each folder was indexed from, using the volume serial number rather than the drive letter. When another drive takes the same letter, its files are neither indexed nor used to remove the documents of the original drive. Unplugging a drive while dowse is running or syncing no longer empties its index, and pictures waiting for OCR are no longer marked as failed. Folders indexed before this change are covered after their next sync, so connect each drive once under its current letter. A reformatted drive counts as a new one: remove its folder and add it again.
@@ -46,7 +42,20 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **Global shortcut on non-US keyboards**: The shortcut is now registered for the key that was pressed, whatever the keyboard layout, and shown with its real label. On a French keyboard, `Alt+²` now works; dowse used to register `Alt+ù` instead. Restart the app after changing keyboard layouts.
 
-- **Rebuilding all folders no longer loses folders**: In the app and the CLI, all folders are now rebuilt into one new index that replaces the old one only when complete. Quitting midway keeps the full folder list, and folders on disconnected drives stay registered with their options.
+## [1.5.3] - 2026-12-31
+
+### Added
+
+- **Accent-insensitive search (#124)**: Latin and Greek diacritics, ligatures (`œ`, `æ`) and letters such as `ł`, `ø`, `đ`, `ß` are now folded in filenames, body text, `path:` / `text:` filters, quoted phrases and highlighting, so `resume` finds `résumé`, `coeur` finds `cœur`, and vice versa. Decomposed (NFD) names copied from macOS match too, Cyrillic included; Cyrillic letters such as `й` stay distinct from `и`. When a query has accents, exact matches rank first. No rebuild is required: existing indexes keep working and new or changed files are covered automatically. To cover files that are already indexed, use **Rebuild all folders** in the app or run `dowse roots rebuild`. Thanks to `@xlat`!
+
+- **`dowse roots rebuild` (#124)**: Rebuilds every registered folder in one pass, keeping per-folder options.
+
+### Fixed
+
+- **Rebuilding all folders no longer loses folders (#124)**: In the app and the CLI, all folders are now rebuilt into one new index that replaces the old one only when complete. Quitting midway keeps the full folder list, and folders on disconnected drives stay registered with their options.
+- **Memory use while adding or syncing a folder (#127)**: Every added or changed file or folder kept about 1 MB or more in memory until the index was saved, so a drive with tens of thousands of files could use 20 GB or more. Adding 1,000 small files now peaks at about 50 MB instead of 1.1 GB. Thanks to `@xlat`!
+- **No more endless updates when the index is on a watched drive (#127)**: Saving the index changed files that Dowse was watching, which made it save again, over and over. Dowse now ignores changes to its own index files (including Windows 8.3 short-path aliases).
+- **Hardening, security & dependency updates**: Hardened cross-process storage locks, watcher resilience, PDF/Office parsing, OCR crash recovery, search ranking, MCP security, and desktop security (`e515b8a`); fixed Windows 8.3 short-path deduplication in `OcrQueue`; updated `zbus` to `5.19.2` for `RUSTSEC-2026-0724` along with npm/cargo minor and patch dependency updates (#122, #123); and satisfied Rust 1.101 clippy checks.
 
 ## [1.5.2] - 2026-12-24
 
@@ -662,7 +671,8 @@ Withdrawn due to window reactivation and Escape regressions; superseded by 1.2.1
 - Fixed a slice panic caused by overlapping jieba segments in highlight ranges.
 - The index root directory is no longer skipped by exclusion rules.
 
-[Unreleased]: https://github.com/ltspace/dowse/compare/v1.5.2...HEAD
+[Unreleased]: https://github.com/ltspace/dowse/compare/v1.5.3...HEAD
+[1.5.3]: https://github.com/ltspace/dowse/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/ltspace/dowse/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/ltspace/dowse/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/ltspace/dowse/compare/v1.4.0...v1.5.0
