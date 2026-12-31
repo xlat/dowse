@@ -1170,10 +1170,6 @@ msgstr "L'index cible n'a pas le bon nombre de documents (attendu {}, trouvé {}
 msgid "起始时间 ({since}) 不能晚于截止时间 ({until})"
 msgstr "La date de début ({since}) ne peut pas être postérieure à la date de fin ({until})"
 
-#. English: Unknown kind "{other}", use "image" / "text" / "all"
-msgid "未知的 kind 值 \"{other}\"，只支持 \"image\" / \"text\" / \"all\""
-msgstr "kind inconnu \"{other}\", utilisez \"image\" / \"text\" / \"all\""
-
 #. English: The update batch was cancelled
 msgid "增量更新批次已响应停止信号取消"
 msgstr "Le lot de mises à jour a été annulé"

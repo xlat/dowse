@@ -879,9 +879,6 @@ msgstr "The target index has the wrong number of documents (expected {}, found {
 msgid "起始时间 ({since}) 不能晚于截止时间 ({until})"
 msgstr "The start time ({since}) cannot be later than the end time ({until})"
 
-msgid "未知的 kind 值 \"{other}\"，只支持 \"image\" / \"text\" / \"all\""
-msgstr "Unknown kind \"{other}\", use \"image\" / \"text\" / \"all\""
-
 msgid "增量更新批次已响应停止信号取消"
 msgstr "The update batch was cancelled"
 

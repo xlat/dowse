@@ -20,7 +20,7 @@ use dowse::{
     index_root_incremental_with_options_and_progress, index_status, inspect_dir_with_progress,
     load_preset_from_file, load_rules, merge_rules, rebuild_all_roots_with_progress,
     rebuild_index_with_options_and_progress, reconcile_orphans, reconcile_with_progress,
-    registered_roots, remove_root, root_options_for, save_rules, set_root_options, tr,
+    registered_roots, remove_root, root_options_for, save_rules, set_root_options,
     watch_roots_auto,
 };
 

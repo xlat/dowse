@@ -12,7 +12,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use dowse::i18n::tr_str;
-use dowse::{IndexProgress, IndexStage, display_path, tr};
+use dowse::{IndexProgress, IndexStage, display_path};
 
 const REDRAW_INTERVAL: Duration = Duration::from_millis(120);
 /// 阶段刚开始时速度还不稳，过了这么久才显示剩余时间。
