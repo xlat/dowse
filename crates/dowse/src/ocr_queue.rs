@@ -516,12 +516,10 @@ impl OcrQueue {
                 PopOutcome::Quarantined { path } => {
                     crate::diag::log_warn(
                         "ocr",
-                        crate::tr!(
+                        tr!(
                             "检测到文件连续 {} 次在 OCR 识别途中非正常中断，自动隔离标记为失败: {}",
-                            "This file crashed OCR {} times in a row, marking it as failed: {}",
-                            "Ce fichier a fait planter l'OCR {} fois de suite, il est marqué en échec : {}",
                             MAX_OCR_CRASH_ATTEMPTS,
-                            crate::display_path(&path.to_string_lossy()),
+                            crate::display_path(&path.to_string_lossy())
                         ),
                     );
                 }
@@ -676,11 +674,8 @@ impl OcrQueue {
             serialize_queue_state(&state)?
         };
         let path = queue_path(&self.index_dir);
-        crate::meta::atomic_write_file(&path, &bytes).context(crate::i18n::pick(
-            "写 OCR 队列状态失败",
-            "Failed to write the OCR queue",
-            "Échec de l'écriture de la file OCR",
-        ))
+        crate::meta::atomic_write_file(&path, &bytes)
+            .context(crate::i18n::tr_str("写 OCR 队列状态失败"))
     }
 
     /// 根目录换了路径（盘符变了）：把名下的条目改到新路径，识别结果照常可用。只改内存。
@@ -831,11 +826,10 @@ fn sync_inflight_sidecar(index_dir: &Path, state: &QueueState) {
     {
         crate::diag::log_warn(
             "ocr",
-            crate::tr!(
+            tr!(
                 "写入 OCR 在途崩溃账本失败 {}: {err}",
-                "Failed to write the OCR crash log {}: {err}",
-                "Échec de l'écriture du journal des plantages OCR {} : {err}",
                 crate::display_path(&sidecar_path.to_string_lossy()),
+                err = err
             ),
         );
     }
@@ -913,11 +907,10 @@ fn load_state(index_dir: &Path) -> QueueState {
             Err(err) => {
                 crate::diag::log_warn(
                     "ocr",
-                    crate::tr!(
+                    tr!(
                         "OCR 队列状态解析失败，按空队列处理 {}: {err}",
-                        "Cannot parse the OCR queue, treating it as empty {}: {err}",
-                        "File OCR illisible, considérée comme vide {} : {err}",
                         crate::display_path(&path.to_string_lossy()),
+                        err = err
                     ),
                 );
                 QueueState::default()
@@ -991,11 +984,8 @@ fn load_state(index_dir: &Path) -> QueueState {
 fn save_state(index_dir: &Path, state: &QueueState) -> Result<()> {
     let path = queue_path(index_dir);
     let bytes = serialize_queue_state(state)?;
-    crate::meta::atomic_write_file(&path, &bytes).context(crate::i18n::pick(
-        "写 OCR 队列状态失败",
-        "Failed to write the OCR queue",
-        "Échec de l'écriture de la file OCR",
-    ))
+    crate::meta::atomic_write_file(&path, &bytes)
+        .context(crate::i18n::tr_str("写 OCR 队列状态失败"))
 }
 
 #[cfg(test)]

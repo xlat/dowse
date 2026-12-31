@@ -50,15 +50,10 @@ pub fn path_availability(index_dir: &Path, path: &Path) -> PathAvailability {
 pub(crate) fn ensure_root_online(index_dir: &Path, root: &Path) -> Result<()> {
     ensure_same_drive(index_dir, root)?;
     if !crate::reconcile::is_root_accessible(root) {
-        bail!(
-            "{}",
-            crate::tr!(
-                "索引根目录当前离线或不可访问，已跳过对账以保护存量索引: {}",
-                "The folder is offline or not accessible. Sync was skipped to protect its indexed documents: {}",
-                "Le dossier est hors ligne ou inaccessible. Synchronisation ignorée pour protéger ses documents indexés : {}",
-                crate::display_path(&root.to_string_lossy()),
-            )
-        );
+        bail!(tr!(
+            "索引根目录当前离线或不可访问，已跳过对账以保护存量索引: {}",
+            crate::display_path(&root.to_string_lossy())
+        ));
     }
     Ok(())
 }
@@ -73,15 +68,10 @@ pub(crate) fn ensure_same_drive(index_dir: &Path, root: &Path) -> Result<()> {
         .iter()
         .find(|r| crate::meta::same_root_path(r, root));
     if registered.is_some_and(|r| meta.volume_presence(r) == VolumePresence::Replaced) {
-        bail!(
-            "{}",
-            crate::tr!(
-                "{} 现在位于另一个盘上，已跳过以保护原来那个盘的索引。如果原来的盘已更换或重新格式化，请移除该目录后重新添加",
-                "{} is now on a different drive. It was skipped to protect the documents indexed from the original drive. If that drive was replaced or reformatted, remove the folder and add it again",
-                "{} se trouve maintenant sur un autre disque. Le dossier a été ignoré pour protéger les documents indexés du disque d'origine. Si ce disque a été remplacé ou reformaté, retirez le dossier puis ajoutez-le de nouveau",
-                crate::display_path(&root.to_string_lossy()),
-            )
-        );
+        bail!(tr!(
+            "{} 现在位于另一个盘上，已跳过以保护原来那个盘的索引。如果原来的盘已更换或重新格式化，请移除该目录后重新添加",
+            crate::display_path(&root.to_string_lossy())
+        ));
     }
     Ok(())
 }
@@ -177,10 +167,10 @@ fn warn_blocked_once(blocked: &RootMove) {
     );
     crate::diag::log_warn(
         "drives",
-        crate::tr!(
+        tr!(
             "{from} 所在的盘现在是 {to}，但这个路径已经属于另一个已注册目录，暂不同步。请给其中一个盘换个盘符",
-            "The drive of {from} is now at {to}, but that path belongs to another registered folder, so it is not synced. Give one of the drives another letter",
-            "Le disque de {from} se trouve maintenant sur {to}, mais ce chemin appartient à un autre dossier enregistré : il n'est pas synchronisé. Changez la lettre d'un des deux disques",
+            from = from,
+            to = to
         ),
     );
 }
@@ -214,12 +204,11 @@ pub(crate) fn follow(
     for m in &moves {
         crate::diag::log_info(
             "drives",
-            crate::tr!(
+            tr!(
                 "盘符已变化: {} → {}（共更新 {documents} 篇文档）",
-                "Drive letter changed: {} → {} ({documents} documents updated in total)",
-                "Lettre de disque modifiée : {} → {} ({documents} documents mis à jour au total)",
                 crate::display_path(&m.from.to_string_lossy()),
                 crate::display_path(&m.to.to_string_lossy()),
+                documents = documents
             ),
         );
     }
@@ -235,15 +224,10 @@ pub(crate) fn is_under_any(path: &Path, roots: &[PathBuf]) -> bool {
 
 /// 处理途中盘被拔掉：已暂存的删除不能提交。
 pub(crate) fn drive_lost(root: &Path) -> anyhow::Error {
-    anyhow::anyhow!(
-        "{}",
-        crate::tr!(
-            "处理途中磁盘断开，未改动索引: {}",
-            "The drive was disconnected midway, the index was left unchanged: {}",
-            "Le disque a été débranché en cours de route, l'index n'a pas été modifié : {}",
-            crate::display_path(&root.to_string_lossy()),
-        )
-    )
+    anyhow::anyhow!(tr!(
+        "处理途中磁盘断开，未改动索引: {}",
+        crate::display_path(&root.to_string_lossy())
+    ))
 }
 
 #[cfg(test)]

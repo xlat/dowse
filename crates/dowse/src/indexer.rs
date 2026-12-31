@@ -151,11 +151,13 @@ pub fn remove_dir_all_retrying(path: &Path) -> std::io::Result<()> {
             Err(err) if is_transient_remove_error(&err) => {
                 crate::diag::log_warn(
                     "indexer",
-                    crate::tr!(
+                    tr!(
                         "删除目录 {} 遇到句柄未释放（第 {attempt}/{REMOVE_DIR_ALL_RETRIES} 次重试前等待 {delay:?}）: {err}",
-                        "Cannot delete directory {} yet, a handle is still open (retry {attempt}/{REMOVE_DIR_ALL_RETRIES} in {delay:?}): {err}",
-                        "Suppression du dossier {} encore impossible, un accès est toujours ouvert (essai {attempt}/{REMOVE_DIR_ALL_RETRIES} dans {delay:?}) : {err}",
                         crate::display_path(&path.to_string_lossy()),
+                        attempt = attempt,
+                        REMOVE_DIR_ALL_RETRIES = REMOVE_DIR_ALL_RETRIES,
+                        delay = delay,
+                        err = err
                     ),
                 );
                 std::thread::sleep(delay);
@@ -328,10 +330,10 @@ fn collect_via_mft(
         Err(err) => {
             crate::diag::log_warn(
                 "indexer",
-                crate::tr!(
+                tr!(
                     "拍 USN 游标快照失败（{volume}），MFT 快速路径整体回退: {err:#}",
-                    "Failed to snapshot the USN cursor ({volume}), not using the MFT fast path: {err:#}",
-                    "Échec de la capture du curseur USN ({volume}), voie rapide MFT abandonnée : {err:#}",
+                    volume = volume,
+                    err = err
                 ),
             );
             return None;
@@ -346,10 +348,10 @@ fn collect_via_mft(
         Err(err) => {
             crate::diag::log_warn(
                 "indexer",
-                crate::tr!(
+                tr!(
                     "MFT 快速枚举失败（{volume}），回退到目录遍历: {err:#}",
-                    "Fast MFT enumeration failed ({volume}), falling back to walking directories: {err:#}",
-                    "Échec de l'énumération rapide MFT ({volume}), retour au parcours des dossiers : {err:#}",
+                    volume = volume,
+                    err = err
                 ),
             );
             return None;
@@ -357,12 +359,11 @@ fn collect_via_mft(
     };
     crate::diag::log_info(
         "indexer",
-        crate::tr!(
+        tr!(
             "MFT 快速枚举（{volume}）：整卷扫到 {} 条记录，落在监听根内 {} 条",
-            "Fast MFT enumeration ({volume}): {} records on the volume, {} inside the indexed folders",
-            "Énumération rapide MFT ({volume}) : {} enregistrements sur le volume, {} dans les dossiers indexés",
             stats.scanned,
             stats.matched,
+            volume = volume
         ),
     );
     // MFT 枚举本身不像 walkdir 那样能按目录下钻剪枝，只能拿到重建好的完整路径
@@ -858,32 +859,19 @@ fn check_fault(fault: Option<RebuildFault>, point: RebuildFault) -> Result<()> {
 /// 激活前校验暂存代际目录：以独立只读句柄打开并核对文档总数，确保不会把半成品或
 /// 损坏段切为现役索引（Issue #52）。
 fn validate_staging_generation(staging_dir: &Path, expected_docs: usize) -> Result<()> {
-    let index = Index::open_in_dir(staging_dir).with_context(|| {
-        crate::tr!(
-            "暂存索引代际校验打开失败: {}",
-            "Cannot open the new index for validation: {}",
-            "Impossible d'ouvrir le nouvel index pour le valider : {}",
-            staging_dir.display(),
-        )
-    })?;
+    let index = Index::open_in_dir(staging_dir)
+        .with_context(|| tr!("暂存索引代际校验打开失败: {}", staging_dir.display()))?;
     register_tokenizers(&index);
-    let reader = index.reader().context(crate::i18n::pick(
-        "暂存索引代际创建只读 reader 失败",
-        "Cannot create a reader for the new index",
-        "Impossible de créer un lecteur pour le nouvel index",
-    ))?;
+    let reader = index
+        .reader()
+        .context(crate::i18n::tr_str("暂存索引代际创建只读 reader 失败"))?;
     let actual = crate::shared_content::file_count(&reader.searcher(), &Fields::for_index(&index))?;
     if actual != expected_docs as u64 {
-        bail!(
-            "{}",
-            crate::tr!(
-                "暂存索引代际文档数校验不一致（期望 {}，实际 {}）",
-                "The new index has the wrong number of documents (expected {}, found {})",
-                "Le nouvel index n'a pas le bon nombre de documents (attendu {}, trouvé {})",
-                expected_docs,
-                actual,
-            )
-        );
+        bail!(tr!(
+            "暂存索引代际文档数校验不一致（期望 {}，实际 {}）",
+            expected_docs,
+            actual
+        ));
     }
     Ok(())
 }
@@ -977,14 +965,9 @@ pub fn rebuild_all_roots_with_progress(
         }
     }
     if let Some((path, opts)) = extra {
-        let path = path.canonicalize().with_context(|| {
-            crate::tr!(
-                "目录不存在: {}",
-                "Directory does not exist: {}",
-                "Le dossier n'existe pas : {}",
-                path.display(),
-            )
-        })?;
+        let path = path
+            .canonicalize()
+            .with_context(|| tr!("目录不存在: {}", path.display()))?;
         if let Some(existing) = roots
             .iter_mut()
             .find(|root| crate::meta::same_root_path(&root.path, &path))
@@ -1002,14 +985,7 @@ pub fn rebuild_all_roots_with_progress(
         }
     }
     if roots.is_empty() {
-        bail!(
-            "{}",
-            crate::i18n::pick(
-                "当前没有已注册的索引目录",
-                "No folders are registered",
-                "Aucun dossier n'est enregistré",
-            )
-        );
+        bail!(crate::i18n::tr_str("当前没有已注册的索引目录"));
     }
 
     let plans: Vec<RootPlan> = roots
@@ -1037,14 +1013,9 @@ pub fn rebuild_all_roots_with_progress(
         })
         .collect();
     if !plans.iter().any(|plan| plan.online) {
-        bail!(
-            "{}",
-            crate::i18n::pick(
-                "已注册的索引目录当前均离线或不存在，无法重建索引",
-                "All registered folders are offline or missing, cannot rebuild the index",
-                "Tous les dossiers enregistrés sont hors ligne ou introuvables, impossible de reconstruire l'index",
-            )
-        );
+        bail!(crate::i18n::tr_str(
+            "已注册的索引目录当前均离线或不存在，无法重建索引"
+        ));
     }
 
     // 只改内存：激活新代际时才落盘，中途失败会丢弃。
@@ -1158,11 +1129,12 @@ fn rebuild_plans_locked(
                 OcrQueue::evict(index_dir);
                 crate::diag::log_warn(
                     "indexer",
-                    crate::tr!(
-                        "全量重建撞上瞬时的索引写入中断（第 {attempt}/{REBUILD_RETRIES} 次，常见于杀毒/EDR \
-                         软件实时扫描新建文件），等待 {delay:?} 后在新暂存代际重试（现役索引未受影响）: {err:#}",
-                        "The rebuild was interrupted by a temporary write failure (attempt {attempt}/{REBUILD_RETRIES}, often caused by antivirus/EDR scanning new files). Retrying from scratch in {delay:?}, the current index is unaffected: {err:#}",
-                        "La reconstruction a été interrompue par un échec d'écriture temporaire (essai {attempt}/{REBUILD_RETRIES}, souvent dû à un antivirus/EDR qui analyse les nouveaux fichiers). Nouvel essai complet dans {delay:?}, l'index actuel n'est pas touché : {err:#}",
+                    tr!(
+                        "全量重建撞上瞬时的索引写入中断（第 {attempt}/{REBUILD_RETRIES} 次，常见于杀毒/EDR 软件实时扫描新建文件），等待 {delay:?} 后在新暂存代际重试（现役索引未受影响）: {err:#}",
+                        attempt = attempt,
+                        REBUILD_RETRIES = REBUILD_RETRIES,
+                        delay = delay,
+                        err = err
                     ),
                 );
                 std::thread::sleep(delay);
@@ -1193,34 +1165,18 @@ fn rebuild_index_attempt(
     #[cfg(test)] fault: Option<RebuildFault>,
 ) -> Result<(usize, usize, usize, HashMap<VolumeKey, UsnCursor>)> {
     if staging_dir.exists() {
-        remove_dir_all_retrying(staging_dir).context(crate::i18n::pick(
-            "清理暂存索引目录失败",
-            "Failed to clear the temporary index directory",
-            "Échec du nettoyage du dossier d'index temporaire",
-        ))?;
+        remove_dir_all_retrying(staging_dir)
+            .context(crate::i18n::tr_str("清理暂存索引目录失败"))?;
     }
-    std::fs::create_dir_all(staging_dir).with_context(|| {
-        crate::tr!(
-            "创建暂存索引目录失败: {}",
-            "Failed to create the temporary index directory: {}",
-            "Échec de la création du dossier d'index temporaire : {}",
-            staging_dir.display(),
-        )
-    })?;
+    std::fs::create_dir_all(staging_dir)
+        .with_context(|| tr!("创建暂存索引目录失败: {}", staging_dir.display()))?;
 
     let (schema, fields) = build_schema();
     let index = Index::builder()
         .schema(schema)
         .settings(crate::index_settings())
         .create_in_dir(staging_dir)
-        .with_context(|| {
-            crate::tr!(
-                "初始化暂存索引失败: {}",
-                "Failed to initialize the temporary index: {}",
-                "Échec de l'initialisation de l'index temporaire : {}",
-                staging_dir.display(),
-            )
-        })?;
+        .with_context(|| tr!("初始化暂存索引失败: {}", staging_dir.display()))?;
     register_tokenizers(&index);
 
     // 200MB 的写入缓冲：攒满一批才刷盘，比逐篇写快一个量级。
@@ -1303,11 +1259,9 @@ fn rebuild_index_attempt(
         path: PathBuf::new(),
     });
 
-    writer.commit().context(crate::i18n::pick(
-        "索引提交失败",
-        "Failed to commit the index",
-        "Échec de l'enregistrement de l'index",
-    ))?;
+    writer
+        .commit()
+        .context(crate::i18n::tr_str("索引提交失败"))?;
 
     on_progress(IndexProgress {
         stage: IndexStage::Merging,
@@ -1318,11 +1272,9 @@ fn rebuild_index_attempt(
 
     // 合流线程的句柄要在这里 join 掉：commit 只是把变更写进段文件，后台
     // 合并线程可能还在跑，不等它们退出，段文件的 mmap 句柄不会释放。
-    writer.wait_merging_threads().context(crate::i18n::pick(
-        "等待索引合并线程退出失败",
-        "Failed while waiting for the index merge threads",
-        "Échec pendant l'attente de la fusion de l'index",
-    ))?;
+    writer
+        .wait_merging_threads()
+        .context(crate::i18n::tr_str("等待索引合并线程退出失败"))?;
 
     #[cfg(test)]
     check_fault(fault, RebuildFault::AfterCommitBeforeValidate)?;
@@ -1375,24 +1327,16 @@ fn finish_rebuild(
     // 3. 仅在切代成功后，再执行 `compact` 裁剪旧根缓存并落盘。
     commit_index_tail(
         || {
-            ocr_queue.save().context(crate::i18n::pick(
-                "保存 OCR 队列状态失败",
-                "Failed to save the OCR queue",
-                "Échec de la sauvegarde de la file OCR",
-            ))
+            ocr_queue
+                .save()
+                .context(crate::i18n::tr_str("保存 OCR 队列状态失败"))
         },
         || {
             #[cfg(test)]
             check_fault(fault, RebuildFault::BeforeActivateMeta)?;
             let _meta_lock = crate::meta::acquire_meta_lock(index_dir)?;
-            save_meta(index_dir, &meta).with_context(|| {
-                crate::tr!(
-                    "激活新索引代际失败: {}",
-                    "Failed to activate the new index: {}",
-                    "Échec de l'activation du nouvel index : {}",
-                    staging_dir.display(),
-                )
-            })
+            save_meta(index_dir, &meta)
+                .with_context(|| tr!("激活新索引代际失败: {}", staging_dir.display()))
         },
     )?;
 

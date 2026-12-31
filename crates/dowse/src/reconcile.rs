@@ -270,11 +270,7 @@ fn compare(
     if requeued_ocr {
         OcrQueue::for_index_dir(index_dir)
             .save()
-            .context(crate::i18n::pick(
-                "保存启动对账补排的 OCR 队列状态失败",
-                "Failed to save the OCR queue after the startup sync",
-                "Échec de la sauvegarde de la file OCR après la synchronisation de démarrage",
-            ))?;
+            .context(crate::i18n::tr_str("保存启动对账补排的 OCR 队列状态失败"))?;
     }
     remove_batch.extend(upsert_batch);
     Ok(Plan {

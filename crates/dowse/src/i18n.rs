@@ -2,6 +2,8 @@
 //!
 //! 进程级全局设置，默认 [`Lang::Zh`]：桌面端和 MCP server 不调用 [`set_lang`]，
 //! 看到的库内错误文案保持原样；只有 CLI 会在启动时按用户语言切换。
+//!
+//! 中文原文写在代码里，译文在 `locales/*.po`，用法见 `locales/README.md`。
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -71,28 +73,25 @@ pub fn set_lang(lang: Lang) {
     CURRENT.store(lang as u8, Ordering::Relaxed);
 }
 
-/// 按当前语言挑一条不带占位符的文案。
+/// `(原文, [英文, 法文])`，由 `build.rs` 从 `locales/*.po` 生成，按原文排序。
+static TEXTS: &[(&str, [&str; 2])] = include!(concat!(env!("OUT_DIR"), "/tr_table.rs"));
+
+/// 按当前语言给出不带参数的文案，没有译文时返回原文。带参数的用 `tr!`。
 #[doc(hidden)]
-pub fn pick(zh: &'static str, en: &'static str, fr: &'static str) -> &'static str {
-    match lang() {
-        Lang::Zh => zh,
-        Lang::En => en,
-        Lang::Fr => fr,
-    }
+pub fn tr_str(zh: &'static str) -> &'static str {
+    translation(zh, lang()).unwrap_or(zh)
 }
 
-/// 按当前语言格式化文案：`tr!(中文, 英文, 法文, 参数…)`，三条模板共用同一组参数，
-/// 占位符由编译器逐条检查。
+/// 原文在指定语言下的译文；中文没有译文。
 #[doc(hidden)]
-#[macro_export]
-macro_rules! tr {
-    ($zh:literal, $en:literal, $fr:literal $($args:tt)*) => {
-        match $crate::i18n::lang() {
-            $crate::i18n::Lang::Zh => ::std::format!($zh $($args)*),
-            $crate::i18n::Lang::En => ::std::format!($en $($args)*),
-            $crate::i18n::Lang::Fr => ::std::format!($fr $($args)*),
-        }
+pub fn translation(zh: &str, lang: Lang) -> Option<&'static str> {
+    let column = match lang {
+        Lang::Zh => return None,
+        Lang::En => 0,
+        Lang::Fr => 1,
     };
+    let row = TEXTS.binary_search_by(|(id, _)| (*id).cmp(zh)).ok()?;
+    Some(TEXTS[row].1[column])
 }
 
 #[cfg(test)]

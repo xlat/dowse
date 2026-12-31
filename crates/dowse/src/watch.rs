@@ -119,63 +119,36 @@ impl NotifyEventSource {
             match res {
                 Ok(event) => translate_event(&event, &tx),
                 // 单个监听错误（某个子目录权限变化等）不该掀翻整条流水线，记日志继续。
-                Err(err) => crate::diag::log_warn(
-                    "watch",
-                    crate::tr!(
-                        "文件监听回调出错: {err}",
-                        "File watcher error: {err}",
-                        "Erreur de la surveillance des fichiers : {err}",
-                    ),
-                ),
+                Err(err) => {
+                    crate::diag::log_warn("watch", tr!("文件监听回调出错: {err}", err = err))
+                }
             }
         })
-        .context(crate::i18n::pick(
-            "创建文件监听器失败",
-            "Failed to create the file watcher",
-            "Échec de la création de la surveillance des fichiers",
-        ))?;
+        .context(crate::i18n::tr_str("创建文件监听器失败"))?;
 
         let mut watched_roots = Vec::new();
         let mut offline_roots = Vec::new();
         let mut first_err: Option<anyhow::Error> = None;
         for root in roots {
             let watch_res = if !crate::reconcile::is_root_accessible(root) {
-                Err(anyhow::anyhow!(
-                    "{}",
-                    crate::i18n::pick(
-                        "目录当前离线或不可访问",
-                        "The folder is offline or not accessible",
-                        "Le dossier est hors ligne ou inaccessible",
-                    )
+                Err(
+                    anyhow::anyhow!(crate::i18n::tr_str("目录当前离线或不可访问"))
+                        .context(tr!("监听目录失败: {}", root.display())),
                 )
-                .context(crate::tr!(
-                    "监听目录失败: {}",
-                    "Failed to watch the folder: {}",
-                    "Échec de la surveillance du dossier : {}",
-                    root.display(),
-                )))
             } else {
                 watcher
                     .watch(root, RecursiveMode::Recursive)
-                    .with_context(|| {
-                        crate::tr!(
-                            "监听目录失败: {}",
-                            "Failed to watch the folder: {}",
-                            "Échec de la surveillance du dossier : {}",
-                            root.display(),
-                        )
-                    })
+                    .with_context(|| tr!("监听目录失败: {}", root.display()))
             };
             match watch_res {
                 Ok(()) => watched_roots.push(root.clone()),
                 Err(err) => {
                     crate::diag::log_warn(
                         "watch",
-                        crate::tr!(
+                        tr!(
                             "跳过无法监听的根目录（待上线后自动热补挂）{}: {err:#}",
-                            "Skipping a folder that cannot be watched (it will be picked up when it is back) {}: {err:#}",
-                            "Dossier impossible à surveiller, ignoré (il sera repris à son retour) {} : {err:#}",
                             crate::display_path(&root.to_string_lossy()),
+                            err = err
                         ),
                     );
                     offline_roots.push(root.clone());
@@ -246,11 +219,9 @@ impl WatchGuard for NotifyGuard {
             let _ = self.watcher.unwatch(&root);
             crate::diag::log_info(
                 "watch",
-                crate::tr!(
+                tr!(
                     "根目录已断开，索引保留，恢复后自动继续: {}",
-                    "Folder disconnected. Its index is kept and watching resumes when it is back: {}",
-                    "Dossier déconnecté. Son index est conservé et la surveillance reprendra à son retour : {}",
-                    crate::display_path(&root.to_string_lossy()),
+                    crate::display_path(&root.to_string_lossy())
                 ),
             );
             self.offline_roots.push(root);
@@ -279,11 +250,9 @@ impl WatchGuard for NotifyGuard {
                     Ok(()) => {
                         crate::diag::log_info(
                             "watch",
-                            crate::tr!(
+                            tr!(
                                 "离线根目录已恢复在线并热补挂监听: {}",
-                                "An offline folder is back and is being watched again: {}",
-                                "Un dossier hors ligne est de retour et de nouveau surveillé : {}",
-                                crate::display_path(&root.to_string_lossy()),
+                                crate::display_path(&root.to_string_lossy())
                             ),
                         );
                         self.watched_roots.push(root.clone());
@@ -292,11 +261,10 @@ impl WatchGuard for NotifyGuard {
                     Err(err) => {
                         crate::diag::log_warn(
                             "watch",
-                            crate::tr!(
+                            tr!(
                                 "离线根目录探测恢复但挂载监听暂未成功，稍后重试 {}: {err:#}",
-                                "An offline folder is back but cannot be watched yet, will retry {}: {err:#}",
-                                "Un dossier hors ligne est de retour mais pas encore surveillable, nouvel essai plus tard {} : {err:#}",
                                 crate::display_path(&root.to_string_lossy()),
+                                err = err
                             ),
                         );
                         remaining.push(root);
@@ -654,11 +622,10 @@ fn run_watch_loop_with_guard(
                     Err(err) => {
                         crate::diag::log_warn(
                             "watch",
-                            crate::tr!(
+                            tr!(
                                 "热补挂根目录对账失败 {}: {err:#}",
-                                "Failed to sync a folder that came back {}: {err:#}",
-                                "Échec de la synchronisation d'un dossier revenu en ligne {} : {err:#}",
                                 crate::display_path(&recovered_root.to_string_lossy()),
+                                err = err
                             ),
                         );
                         on_progress(WatchProgress::CommitFailed(err.to_string()));
@@ -752,14 +719,7 @@ fn flush_batch_with_backoff(
 }
 
 fn log_move_failure(err: &anyhow::Error) {
-    crate::diag::log_warn(
-        "watch",
-        crate::tr!(
-            "更新盘符失败，稍后重试: {err:#}",
-            "Failed to update a drive letter, will retry later: {err:#}",
-            "Échec de la mise à jour d'une lettre de disque, nouvel essai plus tard : {err:#}",
-        ),
-    );
+    crate::diag::log_warn("watch", tr!("更新盘符失败，稍后重试: {err:#}", err = err));
 }
 
 /// 按卷判定自动选监听路径的入口（里程碑 6）：每个根探测 NTFS + 管理员权限，
@@ -849,23 +809,15 @@ pub fn watch_roots_auto(
             }
             let mut guard = updater.lock().unwrap_or_else(|e| e.into_inner());
             if let Err(err) = crate::reconcile::reconcile_orphans(&protected_roots, &mut guard) {
-                crate::diag::log_warn(
-                    "watch",
-                    crate::tr!(
-                        "孤儿文档清理失败: {err:#}",
-                        "Failed to clean up orphaned documents: {err:#}",
-                        "Échec du nettoyage des documents orphelins : {err:#}",
-                    ),
-                );
+                crate::diag::log_warn("watch", tr!("孤儿文档清理失败: {err:#}", err = err));
             }
         }
         Err(err) => {
             crate::diag::log_warn(
                 "watch",
-                crate::tr!(
+                tr!(
                     "读取已注册根目录列表失败，跳过本次孤儿文档清理以保护存量索引: {err:#}",
-                    "Failed to read the registered folders, skipping the orphan cleanup to protect the index: {err:#}",
-                    "Échec de la lecture des dossiers enregistrés, nettoyage des orphelins ignoré pour protéger l'index : {err:#}",
+                    err = err
                 ),
             );
         }
@@ -906,10 +858,9 @@ pub fn watch_roots_auto(
                 // 整体退回 walkdir + notify，下次启动再重新探测。
                 crate::diag::log_warn(
                     "watch",
-                    crate::tr!(
+                    tr!(
                         "快速路径初始化失败，本次运行整体退回 walkdir + notify: {err:#}",
-                        "Failed to set up the fast path, using walkdir + notify for this run: {err:#}",
-                        "Échec de la mise en place de la voie rapide, walkdir + notify utilisé pour cette session : {err:#}",
+                        err = err
                     ),
                 );
                 slow_roots.append(&mut fast_roots);
@@ -932,11 +883,10 @@ pub fn watch_roots_auto(
             if let Err(err) = crate::reconcile::reconcile_shared(root, &updater) {
                 crate::diag::log_warn(
                     "watch",
-                    crate::tr!(
+                    tr!(
                         "启动对账 {} 失败: {err:#}",
-                        "Startup sync of {} failed: {err:#}",
-                        "Échec de la synchronisation de démarrage de {} : {err:#}",
                         crate::display_path(&root.to_string_lossy()),
+                        err = err
                     ),
                 );
             }
@@ -980,11 +930,10 @@ pub fn watch_roots_auto(
                     if let Err(err) = crate::reconcile::reconcile_shared(root, &updater) {
                         crate::diag::log_warn(
                             "watch",
-                            crate::tr!(
+                            tr!(
                                 "启动对账 {} 失败: {err:#}",
-                                "Startup sync of {} failed: {err:#}",
-                                "Échec de la synchronisation de démarrage de {} : {err:#}",
                                 crate::display_path(&root.to_string_lossy()),
+                                err = err
                             ),
                         );
                     }
@@ -1005,22 +954,14 @@ pub fn watch_roots_auto(
                         ) {
                             crate::diag::log_warn(
                                 "watch",
-                                crate::tr!(
-                                    "慢车道监听退出: {err:#}",
-                                    "The slow-path watcher stopped: {err:#}",
-                                    "La surveillance par la voie lente s'est arrêtée : {err:#}",
-                                ),
+                                tr!("慢车道监听退出: {err:#}", err = err),
                             );
                         }
                     }
                     Err(err) => {
                         crate::diag::log_warn(
                             "watch",
-                            crate::tr!(
-                                "慢车道监听器创建失败: {err:#}",
-                                "Failed to create the slow-path watcher: {err:#}",
-                                "Échec de la création de la surveillance par la voie lente : {err:#}",
-                            ),
+                            tr!("慢车道监听器创建失败: {err:#}", err = err),
                         );
                     }
                 }
@@ -1079,10 +1020,9 @@ fn run_fast_with_slow_fallback(
             }
             crate::diag::log_warn(
                 "watch",
-                crate::tr!(
+                tr!(
                     "快车道异常退出，自动补跑对账并切入 walkdir + notify 慢车道继续监听: {err:#}",
-                    "The fast path stopped unexpectedly, syncing and continuing with walkdir + notify: {err:#}",
-                    "La voie rapide s'est arrêtée de façon inattendue, synchronisation puis poursuite avec walkdir + notify : {err:#}",
+                    err = err
                 ),
             );
             for root in fast_roots {
@@ -1094,11 +1034,10 @@ fn run_fast_with_slow_fallback(
                 {
                     crate::diag::log_warn(
                         "watch",
-                        crate::tr!(
+                        tr!(
                             "快车道降级补账 {} 失败: {rec_err:#}",
-                            "Failed to catch up {} after leaving the fast path: {rec_err:#}",
-                            "Échec du rattrapage de {} après l'abandon de la voie rapide : {rec_err:#}",
                             crate::display_path(&root.to_string_lossy()),
+                            rec_err = rec_err
                         ),
                     );
                 }

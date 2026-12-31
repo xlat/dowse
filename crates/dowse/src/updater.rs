@@ -57,11 +57,7 @@ struct ApplyCancelledError;
 
 impl std::fmt::Display for ApplyCancelledError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(crate::i18n::pick(
-            "增量更新批次已响应停止信号取消",
-            "The update batch was cancelled",
-            "Le lot de mises à jour a été annulé",
-        ))
+        f.write_str(crate::i18n::tr_str("增量更新批次已响应停止信号取消"))
     }
 }
 
@@ -108,11 +104,8 @@ impl IndexUpdater {
         // 经由这个 updater，加载一次让运行期监听、对账整体尊重 rules.json
         // （无规则文件时加载到的就是默认值，行为不变）。
         crate::rules::load_active_rules(index_dir);
-        let index = Index::open_in_dir(&data_dir).context(crate::i18n::pick(
-            "打不开索引目录，先建一次索引再监听",
-            "Cannot open the index. Build an index before watching",
-            "Impossible d'ouvrir l'index. Créez un index avant de lancer la surveillance",
-        ))?;
+        let index = Index::open_in_dir(&data_dir)
+            .context(crate::i18n::tr_str("打不开索引目录，先建一次索引再监听"))?;
         register_tokenizers(&index);
         let fields = Fields::for_index(&index);
         if let Some(shared) = &fields.shared {
@@ -133,18 +126,14 @@ impl IndexUpdater {
     }
 
     fn writer_ref(&self) -> Result<&IndexWriter> {
-        self.writer.as_ref().context(crate::i18n::pick(
+        self.writer.as_ref().context(crate::i18n::tr_str(
             "索引写入端尚未就绪（可能正在重试恢复）",
-            "The index writer is not ready yet (it may be recovering)",
-            "L'écriture dans l'index n'est pas encore prête (reprise en cours, peut-être)",
         ))
     }
 
     fn writer_mut(&mut self) -> Result<&mut IndexWriter> {
-        self.writer.as_mut().context(crate::i18n::pick(
+        self.writer.as_mut().context(crate::i18n::tr_str(
             "索引写入端尚未就绪（可能正在重试恢复）",
-            "The index writer is not ready yet (it may be recovering)",
-            "L'écriture dans l'index n'est pas encore prête (reprise en cours, peut-être)",
         ))
     }
 
@@ -164,11 +153,7 @@ impl IndexUpdater {
         Err(anyhow::Error::new(
             last_err.expect("WRITER_OPEN_RETRIES >= 1"),
         ))
-        .context(crate::i18n::pick(
-            "重新打开索引写入端失败",
-            "Failed to reopen the index for writing",
-            "Échec de la réouverture de l'index en écriture",
-        ))
+        .context(crate::i18n::tr_str("重新打开索引写入端失败"))
     }
 
     fn ensure_writer(&mut self) -> Result<()> {
@@ -206,11 +191,9 @@ impl IndexUpdater {
                 this.writer_ref()?
                     .delete_term(Term::from_field_u64(shared.blob_id, *id));
             }
-            this.writer_mut()?.commit().context(crate::i18n::pick(
-                "清理无用正文失败",
-                "Failed to remove unused content from the index",
-                "Échec de la suppression des contenus inutilisés de l'index",
-            ))?;
+            this.writer_mut()?
+                .commit()
+                .context(crate::i18n::tr_str("清理无用正文失败"))?;
             Ok(unused.len())
         })
     }
@@ -507,11 +490,7 @@ impl IndexUpdater {
                         // 纯文本编辑批次不用为这个多写一次文件。
                         OcrQueue::for_index_dir(&index_dir)
                             .save()
-                            .context(crate::i18n::pick(
-                                "保存 OCR 队列状态失败",
-                                "Failed to save the OCR queue",
-                                "Échec de la sauvegarde de la file OCR",
-                            ))
+                            .context(crate::i18n::tr_str("保存 OCR 队列状态失败"))
                     } else {
                         Ok(())
                     }
@@ -520,11 +499,7 @@ impl IndexUpdater {
                     this.writer_mut()?
                         .commit()
                         .map(|_| ())
-                        .context(crate::i18n::pick(
-                            "增量提交失败",
-                            "Failed to commit the update",
-                            "Échec de l'enregistrement de la mise à jour",
-                        ))
+                        .context(crate::i18n::tr_str("增量提交失败"))
                 },
             )?;
             Ok(outcome)
@@ -591,11 +566,7 @@ impl IndexUpdater {
                     this.writer_mut()?
                         .commit()
                         .map(|_| ())
-                        .context(crate::i18n::pick(
-                            "更新盘符失败",
-                            "Failed to update the drive letter in the index",
-                            "Échec de la mise à jour de la lettre du disque dans l'index",
-                        ))
+                        .context(crate::i18n::tr_str("更新盘符失败"))
                 },
             )?;
             Ok(found.len())
@@ -884,11 +855,7 @@ impl IndexUpdater {
                     if touched_ocr_queue {
                         OcrQueue::for_index_dir(&index_dir)
                             .save()
-                            .context(crate::i18n::pick(
-                                "保存 OCR 队列状态失败",
-                                "Failed to save the OCR queue",
-                                "Échec de la sauvegarde de la file OCR",
-                            ))
+                            .context(crate::i18n::tr_str("保存 OCR 队列状态失败"))
                     } else {
                         Ok(())
                     }
@@ -897,11 +864,7 @@ impl IndexUpdater {
                     this.writer_mut()?
                         .commit()
                         .map(|_| ())
-                        .context(crate::i18n::pick(
-                            "增量补扫提交失败",
-                            "Failed to commit the added folder",
-                            "Échec de l'enregistrement du dossier ajouté",
-                        ))
+                        .context(crate::i18n::tr_str("增量补扫提交失败"))
                 },
             )?;
             Ok((indexed, skipped, skipped_oversize))
@@ -1013,11 +976,9 @@ impl IndexUpdater {
                 }
             }
             if !applied.is_empty() {
-                this.writer_mut()?.commit().context(crate::i18n::pick(
-                    "OCR 批量结果提交失败",
-                    "Failed to commit the OCR results",
-                    "Échec de l'enregistrement des résultats OCR",
-                ))?;
+                this.writer_mut()?
+                    .commit()
+                    .context(crate::i18n::tr_str("OCR 批量结果提交失败"))?;
             }
             Ok(applied)
         })
@@ -1037,11 +998,12 @@ impl IndexUpdater {
                 Err(err) if attempt < WRITER_RETRIES && is_transient_writer_killed(&err) => {
                     crate::diag::log_warn(
                         "updater",
-                        crate::tr!(
-                            "索引写入端撞上瞬时的杀软扫描冲突（第 {attempt}/{WRITER_RETRIES} 次，\
-                             等待 {delay:?} 后重开写入端重试）: {err:#}",
-                            "The index writer hit a temporary antivirus conflict (attempt {attempt}/{WRITER_RETRIES}, reopening in {delay:?}): {err:#}",
-                            "L'écriture dans l'index a rencontré un conflit temporaire avec l'antivirus (essai {attempt}/{WRITER_RETRIES}, réouverture dans {delay:?}) : {err:#}",
+                        tr!(
+                            "索引写入端撞上瞬时的杀软扫描冲突（第 {attempt}/{WRITER_RETRIES} 次，等待 {delay:?} 后重开写入端重试）: {err:#}",
+                            attempt = attempt,
+                            WRITER_RETRIES = WRITER_RETRIES,
+                            delay = delay,
+                            err = err
                         ),
                     );
                     std::thread::sleep(delay);
@@ -1072,10 +1034,9 @@ impl IndexUpdater {
                     drop(old_writer);
                     crate::diag::log_warn(
                         "updater",
-                        crate::tr!(
+                        tr!(
                             "旧写入端 rollback 失败，已丢弃并改用重开恢复: {rb_err:#}",
-                            "Failed to roll back the old index writer, reopening a new one: {rb_err:#}",
-                            "Échec de l'annulation de l'ancienne écriture, ouverture d'une nouvelle : {rb_err:#}",
+                            rb_err = rb_err
                         ),
                     );
                     std::thread::sleep(WRITER_OPEN_RETRY_DELAY);
@@ -1091,10 +1052,9 @@ impl IndexUpdater {
         {
             crate::diag::log_warn(
                 "updater",
-                crate::tr!(
+                tr!(
                     "重开写入端后清理残留段文件失败（继续重试）: {gc_err:#}",
-                    "Failed to clean up leftover index files after reopening (retrying anyway): {gc_err:#}",
-                    "Échec du nettoyage des fichiers résiduels après réouverture (nouvel essai quand même) : {gc_err:#}",
+                    gc_err = gc_err
                 ),
             );
         }

@@ -62,11 +62,7 @@ pub fn builtin_presets() -> Vec<RulePreset> {
     vec![
         RulePreset {
             name: "code-workspace".to_string(),
-            description: crate::i18n::pick(
-                "多仓研发工作区：尊重 .gitignore，屏蔽构建产物与锁文件，纯文本上限 2 MB（超限 CSV/JSON 仅索引前 32 KB 头部），默认建议关闭图片 OCR",
-                "Workspace with several code repositories: honors .gitignore, skips build output and lock files, limits plain text to 2 MB (only the first 32 KB of larger CSV/JSON files are indexed). Image OCR is best left off",
-                "Espace de travail avec plusieurs dépôts de code : respecte .gitignore, ignore les fichiers générés et les fichiers de verrouillage, limite le texte brut à 2 Mo (seuls les 32 premiers Ko des CSV/JSON plus gros sont indexés). OCR des images désactivé de préférence",
-            ).to_string(),
+            description: crate::i18n::tr_str("多仓研发工作区：尊重 .gitignore，屏蔽构建产物与锁文件，纯文本上限 2 MB（超限 CSV/JSON 仅索引前 32 KB 头部），默认建议关闭图片 OCR").to_string(),
             rules: IndexRules {
                 exclude_dirs: to_strings(CODE_EXCLUDE_DIRS),
                 exclude_exts: Vec::new(),
@@ -85,11 +81,7 @@ pub fn builtin_presets() -> Vec<RulePreset> {
         },
         RulePreset {
             name: "docs-archive".to_string(),
-            description: crate::i18n::pick(
-                "文档与截图资料库：开启图片与扫描件 PDF 离线 OCR，不依赖 .gitignore，保留 20 MB 文档上限与 32 KB 超限文本头部索引",
-                "Documents and screenshots: offline OCR for images and scanned PDFs, does not use .gitignore, keeps the 20 MB document limit and indexes the first 32 KB of oversized text",
-                "Documents et captures d'écran : OCR hors ligne des images et des PDF numérisés, sans .gitignore, limite de 20 Mo par document et indexation des 32 premiers Ko du texte trop volumineux",
-            ).to_string(),
+            description: crate::i18n::tr_str("文档与截图资料库：开启图片与扫描件 PDF 离线 OCR，不依赖 .gitignore，保留 20 MB 文档上限与 32 KB 超限文本头部索引").to_string(),
             rules: IndexRules {
                 respect_gitignore: false,
                 ..IndexRules::default()
@@ -101,11 +93,7 @@ pub fn builtin_presets() -> Vec<RulePreset> {
         },
         RulePreset {
             name: "hybrid".to_string(),
-            description: crate::i18n::pick(
-                "混合工作区：兼顾代码仓与日常文档/截图，屏蔽常见构建产物与锁文件、纯文本上限 2 MB（超限仅索头部），默认开启 OCR 与 .gitignore",
-                "Mixed workspace: code repositories plus everyday documents and screenshots. Skips common build output and lock files, limits plain text to 2 MB (beginning only above that), OCR and .gitignore on by default",
-                "Espace mixte : dépôts de code, documents courants et captures d'écran. Ignore les fichiers générés et les fichiers de verrouillage courants, limite le texte brut à 2 Mo (début seulement au-delà), OCR et .gitignore activés par défaut",
-            ).to_string(),
+            description: crate::i18n::tr_str("混合工作区：兼顾代码仓与日常文档/截图，屏蔽常见构建产物与锁文件、纯文本上限 2 MB（超限仅索头部），默认开启 OCR 与 .gitignore").to_string(),
             rules: IndexRules {
                 exclude_dirs: to_strings(CODE_EXCLUDE_DIRS),
                 exclude_exts: Vec::new(),
@@ -124,11 +112,7 @@ pub fn builtin_presets() -> Vec<RulePreset> {
         },
         RulePreset {
             name: "minimal-clean".to_string(),
-            description: crate::i18n::pick(
-                "极简无噪研发工作区：在 code-workspace 基础上彻底排除 csv/tsv/log 数据与日志文件，仅索引源码与设计文档",
-                "Minimal code workspace: code-workspace without any csv/tsv/log data or log files. Only source code and design documents are indexed",
-                "Espace de code minimal : code-workspace sans aucun fichier de données ou journal csv/tsv/log. Seuls le code source et les documents de conception sont indexés",
-            ).to_string(),
+            description: crate::i18n::tr_str("极简无噪研发工作区：在 code-workspace 基础上彻底排除 csv/tsv/log 数据与日志文件，仅索引源码与设计文档").to_string(),
             rules: IndexRules {
                 exclude_dirs: to_strings(CODE_EXCLUDE_DIRS),
                 exclude_exts: to_strings(&["csv", "tsv", "log"]),
@@ -191,28 +175,12 @@ pub fn export_preset_to_file(path: &Path, preset: &RulePreset) -> Result<()> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
-        std::fs::create_dir_all(parent).with_context(|| {
-            crate::tr!(
-                "创建预设导出目录失败: {}",
-                "Failed to create the export directory: {}",
-                "Échec de la création du dossier d'export : {}",
-                parent.display(),
-            )
-        })?;
+        std::fs::create_dir_all(parent)
+            .with_context(|| tr!("创建预设导出目录失败: {}", parent.display()))?;
     }
-    let bytes = serde_json::to_vec_pretty(&normalized).context(crate::i18n::pick(
-        "序列化规则预设失败",
-        "Failed to serialize the rule preset",
-        "Échec de la sérialisation du préréglage",
-    ))?;
-    std::fs::write(path, bytes).with_context(|| {
-        crate::tr!(
-            "写入预设文件失败: {}",
-            "Failed to write the preset file: {}",
-            "Échec de l'écriture du fichier de préréglage : {}",
-            path.display(),
-        )
-    })?;
+    let bytes = serde_json::to_vec_pretty(&normalized)
+        .context(crate::i18n::tr_str("序列化规则预设失败"))?;
+    std::fs::write(path, bytes).with_context(|| tr!("写入预设文件失败: {}", path.display()))?;
     Ok(())
 }
 
@@ -221,41 +189,16 @@ pub fn export_preset_to_file(path: &Path, preset: &RulePreset) -> Result<()> {
 /// 既支持完整的 [`RulePreset`] 格式（含 `name` / `description` / `rules`），
 /// 也兼容直接导入一份裸 `index-rules.json`（缺少 `rules` 字段时自动按 `IndexRules` 解析并包装）。
 pub fn load_preset_from_file(path: &Path) -> Result<RulePreset> {
-    let bytes = std::fs::read(path).with_context(|| {
-        crate::tr!(
-            "读取预设文件失败: {}",
-            "Failed to read the preset file: {}",
-            "Échec de la lecture du fichier de préréglage : {}",
-            path.display(),
-        )
-    })?;
-    let val: serde_json::Value = serde_json::from_slice(&bytes).with_context(|| {
-        crate::tr!(
-            "预设文件不是合法 JSON: {}",
-            "The preset file is not valid JSON: {}",
-            "Le fichier de préréglage n'est pas un JSON valide : {}",
-            path.display(),
-        )
-    })?;
+    let bytes = std::fs::read(path).with_context(|| tr!("读取预设文件失败: {}", path.display()))?;
+    let val: serde_json::Value = serde_json::from_slice(&bytes)
+        .with_context(|| tr!("预设文件不是合法 JSON: {}", path.display()))?;
 
     let mut preset = if val.get("rules").is_some() {
-        serde_json::from_value::<RulePreset>(val).with_context(|| {
-            crate::tr!(
-                "解析预设结构失败: {}",
-                "Failed to parse the preset: {}",
-                "Échec de l'analyse du préréglage : {}",
-                path.display(),
-            )
-        })?
+        serde_json::from_value::<RulePreset>(val)
+            .with_context(|| tr!("解析预设结构失败: {}", path.display()))?
     } else {
-        let rules = serde_json::from_value::<IndexRules>(val).with_context(|| {
-            crate::tr!(
-                "解析裸规则 JSON 失败: {}",
-                "Failed to parse the rules JSON: {}",
-                "Échec de l'analyse du JSON de règles : {}",
-                path.display(),
-            )
-        })?;
+        let rules = serde_json::from_value::<IndexRules>(val)
+            .with_context(|| tr!("解析裸规则 JSON 失败: {}", path.display()))?;
         let name = path
             .file_stem()
             .and_then(|s| s.to_str())
@@ -263,12 +206,7 @@ pub fn load_preset_from_file(path: &Path) -> Result<RulePreset> {
             .to_string();
         RulePreset {
             name,
-            description: crate::i18n::pick(
-                "从规则文件导入",
-                "Imported from a rules file",
-                "Importé depuis un fichier de règles",
-            )
-            .to_string(),
+            description: crate::i18n::tr_str("从规则文件导入").to_string(),
             rules,
             default_root_options: None,
         }
