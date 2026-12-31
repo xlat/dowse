@@ -94,6 +94,7 @@ mod ocr;
 mod ocr_queue;
 mod ocr_reuse;
 mod ocr_worker;
+mod path_match;
 mod pinyin;
 mod presets;
 mod query;
