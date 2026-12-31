@@ -74,7 +74,7 @@ pub(crate) fn enumerate_with_skip_cloud(
     skip_cloud: bool,
 ) -> Result<(FrnTable, Vec<PathBuf>, MftEnumerationStats)> {
     let handle = crate::volume::open_volume_handle(volume)
-        .map_err(|e| anyhow::anyhow!(tr!("打开卷句柄失败: {e}", e = e)))?;
+        .map_err(|e| anyhow::anyhow!(tr!("打开卷句柄失败: {e}")))?;
     let _guard = VolumeHandleGuard(handle);
 
     let mut table = FrnTable::new();
@@ -121,10 +121,7 @@ pub(crate) fn enumerate_with_skip_cloud(
             // 卷扫到底了：这是正常收尾信号，不是错误。
             Err(err) if err.code() == ERROR_HANDLE_EOF.to_hresult() => break,
             Err(err) => {
-                return Err(anyhow::anyhow!(tr!(
-                    "FSCTL_ENUM_USN_DATA 失败: {err}",
-                    err = err
-                )));
+                return Err(anyhow::anyhow!(tr!("FSCTL_ENUM_USN_DATA 失败: {err}")));
             }
         }
         if (bytes_returned as usize) < 8 {
@@ -248,12 +245,12 @@ pub(crate) fn resolve_frn(path: &Path) -> Result<u64> {
             None,
         )
     })
-    .map_err(|e| anyhow::anyhow!(tr!("打开句柄失败: {e}", e = e)))?;
+    .map_err(|e| anyhow::anyhow!(tr!("打开句柄失败: {e}")))?;
     let _guard = VolumeHandleGuard(handle);
 
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
     unsafe { GetFileInformationByHandle(handle, &mut info) }
-        .map_err(|e| anyhow::anyhow!(tr!("查询文件信息失败: {e}", e = e)))?;
+        .map_err(|e| anyhow::anyhow!(tr!("查询文件信息失败: {e}")))?;
 
     Ok(((info.nFileIndexHigh as u64) << 32) | info.nFileIndexLow as u64)
 }

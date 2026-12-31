@@ -372,8 +372,7 @@ fn classify_group(tokens: &[&str]) -> Result<Group> {
                     let (operand, phrase) = unquote(rest);
                     if operand.trim().is_empty() {
                         bail!(tr!(
-                            "{field}: 后面要跟正文关键词，例如 `text:dog` 或 `text:\"dark mode\"`",
-                            field = field
+                            "{field}: 后面要跟正文关键词，例如 `text:dog` 或 `text:\"dark mode\"`"
                         ));
                     }
                     g.texts.push(TextTerm { operand, phrase });
@@ -418,8 +417,7 @@ fn split_cmp(operand: &str) -> Result<(Cmp, &str)> {
         Ok((Cmp::Lt, rest))
     } else {
         bail!(tr!(
-            "过滤条件 \"{operand}\" 缺少比较符，要写成 >、>=、< 或 <=，例如 mtime:>2026-01-01 或 size:<500kb",
-            operand = operand
+            "过滤条件 \"{operand}\" 缺少比较符，要写成 >、>=、< 或 <=，例如 mtime:>2026-01-01 或 size:<500kb"
         ))
     }
 }
@@ -428,12 +426,7 @@ fn split_cmp(operand: &str) -> Result<(Cmp, &str)> {
 fn parse_date_bound(operand: &str) -> Result<DateBound> {
     let (cmp, date_str) = split_cmp(operand)?;
     let parts: Vec<&str> = date_str.split('-').collect();
-    let bad = || {
-        tr!(
-            "日期 \"{date_str}\" 格式不对，要写成 YYYY-MM-DD 或 YYYY-MM",
-            date_str = date_str
-        )
-    };
+    let bad = || tr!("日期 \"{date_str}\" 格式不对，要写成 YYYY-MM-DD 或 YYYY-MM");
 
     let parse_num =
         |s: &str| -> Result<i64> { s.parse::<i64>().map_err(|_| anyhow::anyhow!(bad())) };
@@ -444,32 +437,17 @@ fn parse_date_bound(operand: &str) -> Result<DateBound> {
         _ => bail!(bad()),
     };
     if !(1..=9999).contains(&year) {
-        bail!(tr!(
-            "日期 \"{date_str}\" 的年份要在 1..=9999 之间",
-            date_str = date_str
-        ));
+        bail!(tr!("日期 \"{date_str}\" 的年份要在 1..=9999 之间"));
     }
     if !(1..=12).contains(&month) {
-        bail!(tr!(
-            "日期 \"{date_str}\" 的月份要在 1..=12 之间",
-            date_str = date_str
-        ));
+        bail!(tr!("日期 \"{date_str}\" 的月份要在 1..=12 之间"));
     }
     let dim = days_in_month(year, month as u32);
     if has_day && !(1..=dim as i64).contains(&day) {
-        bail!(tr!(
-            "日期 \"{date_str}\" 的日要在 1..={dim} 之间",
-            date_str = date_str,
-            dim = dim
-        ));
+        bail!(tr!("日期 \"{date_str}\" 的日要在 1..={dim} 之间"));
     }
 
-    let overflow_err = || {
-        anyhow::anyhow!(tr!(
-            "日期 \"{date_str}\" 超出有效时间戳范围",
-            date_str = date_str
-        ))
-    };
+    let overflow_err = || anyhow::anyhow!(tr!("日期 \"{date_str}\" 超出有效时间戳范围"));
     let start_ms = checked_date_to_ms(year, month as u32, day as u32).ok_or_else(overflow_err)?;
     // 同一天/同一月的"下一格"起点：有日就 +1 天（UTC 下一天恒为 86_400_000 毫秒，
     // 没有夏令时/闰秒的坑），没日就跳到次月 1 号。
@@ -507,9 +485,9 @@ fn parse_size_bound(operand: &str) -> Result<SizeBound> {
     let (num_str, unit_str) = rest.split_at(split_at);
     let num: f64 = num_str
         .parse()
-        .map_err(|_| anyhow::anyhow!(tr!("体积 \"{rest}\" 里的数字部分无法解析", rest = rest)))?;
+        .map_err(|_| anyhow::anyhow!(tr!("体积 \"{rest}\" 里的数字部分无法解析")))?;
     if num < 0.0 {
-        bail!(tr!("体积不能是负数：\"{rest}\"", rest = rest));
+        bail!(tr!("体积不能是负数：\"{rest}\""));
     }
 
     let multiplier: f64 = match unit_str.trim().to_ascii_lowercase().as_str() {
@@ -518,8 +496,7 @@ fn parse_size_bound(operand: &str) -> Result<SizeBound> {
         "m" | "mb" => 1024.0 * 1024.0,
         "g" | "gb" => 1024.0 * 1024.0 * 1024.0,
         other => bail!(tr!(
-            "不认识的体积单位 \"{other}\"，只支持 kb / mb / gb（或省略按字节）",
-            other = other
+            "不认识的体积单位 \"{other}\"，只支持 kb / mb / gb（或省略按字节）"
         )),
     };
 

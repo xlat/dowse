@@ -408,9 +408,7 @@ fn validate_global_index_overwrite(
         let existing_shown = display_path(&existing_roots[0].to_string_lossy());
         let shown = display_path(&target_dir.to_string_lossy());
         anyhow::bail!(tr!(
-            "拒绝覆盖全局索引已有根目录：当前全局索引已注册 `{existing_shown}`，执行 `dowse index` 会清空原目录并替换为 `{shown}`。\n新增目录请用：dowse add \"{shown}\"\n增量对账请用：dowse roots reconcile\n重建全部已注册目录（含版本升级后）请用：dowse roots rebuild\n隔离测试请设置：DOWSE_INDEX_DIR=<隔离索引目录>\n如确实要覆盖并重建全局索引，请追加 --force。",
-            existing_shown = existing_shown,
-            shown = shown
+            "拒绝覆盖全局索引已有根目录：当前全局索引已注册 `{existing_shown}`，执行 `dowse index` 会清空原目录并替换为 `{shown}`。\n新增目录请用：dowse add \"{shown}\"\n增量对账请用：dowse roots reconcile\n重建全部已注册目录（含版本升级后）请用：dowse roots rebuild\n隔离测试请设置：DOWSE_INDEX_DIR=<隔离索引目录>\n如确实要覆盖并重建全局索引，请追加 --force。"
         ));
     }
     Ok(())
@@ -461,8 +459,7 @@ fn validate_global_watch_target(
     {
         let shown = display_path(&canon_target.to_string_lossy());
         anyhow::bail!(tr!(
-            "拒绝在未设置隔离 DOWSE_INDEX_DIR 时对未注册目录启动全局 `dowse watch`：{shown}\n如需将其加入全局索引，请先执行：dowse add \"{shown}\"\n如为临时目录调试或隔离测试，请设置：DOWSE_INDEX_DIR=<隔离索引目录>",
-            shown = shown
+            "拒绝在未设置隔离 DOWSE_INDEX_DIR 时对未注册目录启动全局 `dowse watch`：{shown}\n如需将其加入全局索引，请先执行：dowse add \"{shown}\"\n如为临时目录调试或隔离测试，请设置：DOWSE_INDEX_DIR=<隔离索引目录>"
         ));
     }
     Ok(())
@@ -573,10 +570,7 @@ fn main() -> Result<()> {
                 && sort_mode == SortMode::Relevance
                 && raw != "relevance"
             {
-                eprintln!(
-                    "{}",
-                    tr!("未知的排序方式 \"{raw}\"，已回退到相关性排序。", raw = raw)
-                );
+                eprintln!("{}", tr!("未知的排序方式 \"{raw}\"，已回退到相关性排序。"));
             }
             // clap 的 value_delimiter 已经按逗号拆好；清洗规则（剔空串/trim/小写）
             // 抽到 clean_ext_tokens 里跟 MCP 那条入口共用，见其文档说明。空列表表示不过滤。
@@ -828,7 +822,7 @@ fn status() -> Result<()> {
             .elapsed()
             .map(human_ago)
             .unwrap_or_else(|_| tr_str("刚刚").to_owned());
-        println!("{}", tr!("最近更新: {ago}", ago = ago));
+        println!("{}", tr!("最近更新: {ago}"));
     }
     if status.roots.is_empty() {
         println!("{}", tr_str("已注册根目录: (无)"));
@@ -1240,7 +1234,7 @@ fn roots_cmd(action: RootsAction) -> Result<()> {
                 let orphans = reconcile_orphans(&roots, &mut updater);
                 drop(progress);
                 if let Err(err) = orphans {
-                    eprintln!("{}", tr!("警告: 孤儿文档清理失败: {err:#}", err = err));
+                    eprintln!("{}", tr!("警告: 孤儿文档清理失败: {err:#}"));
                 }
                 let mut total_added = 0usize;
                 let mut total_modified = 0usize;
@@ -1250,17 +1244,14 @@ fn roots_cmd(action: RootsAction) -> Result<()> {
                     let shown = display_path(&root.to_string_lossy());
                     let skipped = match path_availability(&dir, root) {
                         PathAvailability::Available => None,
-                        PathAvailability::DriveNotConnected => Some(tr!(
-                            "警告: 跳过 {shown}，所在磁盘未连接（索引保持不变）",
-                            shown = shown
-                        )),
+                        PathAvailability::DriveNotConnected => {
+                            Some(tr!("警告: 跳过 {shown}，所在磁盘未连接（索引保持不变）"))
+                        }
                         PathAvailability::DifferentDrive => Some(tr!(
-                            "警告: 跳过 {shown}，这个盘符现在是另一个磁盘（索引保持不变）",
-                            shown = shown
+                            "警告: 跳过 {shown}，这个盘符现在是另一个磁盘（索引保持不变）"
                         )),
                         PathAvailability::Missing => Some(tr!(
-                            "警告: 跳过不存在的根目录 {shown}（可用 `dowse roots remove` 移除）",
-                            shown = shown
+                            "警告: 跳过不存在的根目录 {shown}（可用 `dowse roots remove` 移除）"
                         )),
                     };
                     if let Some(warning) = skipped {
@@ -1291,8 +1282,7 @@ fn roots_cmd(action: RootsAction) -> Result<()> {
                                 "{}",
                                 tr!(
                                     "警告: 对账 {} 失败: {err:#}",
-                                    display_path(&root.to_string_lossy()),
-                                    err = err
+                                    display_path(&root.to_string_lossy())
                                 )
                             );
                         }
@@ -1381,33 +1371,31 @@ fn rules_cmd(action: RulesAction) -> Result<()> {
                 )
             );
         }
-        RulesAction::Preset { action } => {
-            match action {
-                PresetAction::List => {
-                    println!("{}", tr_str("内置规则预设:"));
-                    for p in builtin_presets() {
-                        println!("  {:<16} {}", p.name, p.description);
-                    }
-                    println!("{}", tr_str("\n查看详情: dowse rules preset show <名称>"));
-                    println!(
-                        "{}",
-                        tr_str("套用预设: dowse rules preset apply <名称> [--merge]")
-                    );
+        RulesAction::Preset { action } => match action {
+            PresetAction::List => {
+                println!("{}", tr_str("内置规则预设:"));
+                for p in builtin_presets() {
+                    println!("  {:<16} {}", p.name, p.description);
                 }
-                PresetAction::Show { name } => {
-                    let preset = find_builtin_preset(&name).with_context(|| {
-                    tr!("未找到内置预设 \"{name}\"，运行 `dowse rules preset list` 查看可用名称", name = name)
-                })?;
-                    println!("{}", serde_json::to_string_pretty(&preset)?);
-                }
-                PresetAction::Apply { name, merge } => {
-                    let preset = find_builtin_preset(&name).with_context(|| {
-                    tr!("未找到内置预设 \"{name}\"，运行 `dowse rules preset list` 查看可用名称", name = name)
-                })?;
-                    apply_loaded_preset(&dir, &preset, merge)?;
-                }
+                println!("{}", tr_str("\n查看详情: dowse rules preset show <名称>"));
+                println!(
+                    "{}",
+                    tr_str("套用预设: dowse rules preset apply <名称> [--merge]")
+                );
             }
-        }
+            PresetAction::Show { name } => {
+                let preset = find_builtin_preset(&name).with_context(|| {
+                    tr!("未找到内置预设 \"{name}\"，运行 `dowse rules preset list` 查看可用名称")
+                })?;
+                println!("{}", serde_json::to_string_pretty(&preset)?);
+            }
+            PresetAction::Apply { name, merge } => {
+                let preset = find_builtin_preset(&name).with_context(|| {
+                    tr!("未找到内置预设 \"{name}\"，运行 `dowse rules preset list` 查看可用名称")
+                })?;
+                apply_loaded_preset(&dir, &preset, merge)?;
+            }
+        },
         RulesAction::Export {
             file,
             name,
@@ -1495,7 +1483,7 @@ fn print_rules(rules: &IndexRules) {
     );
     println!("{}", tr!("  单文件体积上限: {} MB", rules.max_file_mb));
     match rules.max_text_file_mb {
-        Some(mb) => println!("{}", tr!("  纯文本体积上限: {mb} MB", mb = mb)),
+        Some(mb) => println!("{}", tr!("  纯文本体积上限: {mb} MB")),
         None => println!(
             "{}",
             tr!(
@@ -1558,7 +1546,7 @@ fn human_bytes(n: u64) -> String {
 fn human_ago(d: std::time::Duration) -> String {
     let s = d.as_secs();
     if s < 60 {
-        tr!("{s} 秒前", s = s)
+        tr!("{s} 秒前")
     } else if s < 3600 {
         tr!("{} 分钟前", s / 60)
     } else if s < 86400 {
@@ -1616,14 +1604,11 @@ fn watch(dir: Option<PathBuf>) -> Result<()> {
     // 时 start() 返回 None，打印一行提示，watch 主流程照常继续（不因此报错退出）。
     let ocr_pipeline =
         OcrPipeline::start(updater.clone(), index.clone(), DEFAULT_WORKERS, |pending| {
-            println!(
-                "{}",
-                tr!("OCR 队列剩余 {pending} 张待识别", pending = pending)
-            );
+            println!("{}", tr!("OCR 队列剩余 {pending} 张待识别"));
         });
 
     watch_roots_auto(&index, &roots, updater, stop, |progress| match progress {
-        WatchProgress::Received(ev) => println!("{}", tr!("  事件  {ev:?}", ev = ev)),
+        WatchProgress::Received(ev) => println!("{}", tr!("  事件  {ev:?}")),
         WatchProgress::Committed {
             batch_size,
             outcome,
@@ -1633,16 +1618,12 @@ fn watch(dir: Option<PathBuf>) -> Result<()> {
                 "提交一批：{batch_size} 项 → 收录 {} / 删除 {} / 跳过 {}",
                 outcome.upserted,
                 outcome.removed,
-                outcome.skipped,
-                batch_size = batch_size
+                outcome.skipped
             )
         ),
         WatchProgress::RootMoved(m) => println!("{}", root_moved_message(&m)),
         WatchProgress::CommitFailed(err) => {
-            eprintln!(
-                "{}",
-                tr!("提交失败（已退回队列，下个窗口重试）：{err}", err = err)
-            )
+            eprintln!("{}", tr!("提交失败（已退回队列，下个窗口重试）：{err}"))
         }
     })?;
 

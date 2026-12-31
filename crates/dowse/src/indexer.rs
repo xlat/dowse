@@ -153,11 +153,7 @@ pub fn remove_dir_all_retrying(path: &Path) -> std::io::Result<()> {
                     "indexer",
                     tr!(
                         "删除目录 {} 遇到句柄未释放（第 {attempt}/{REMOVE_DIR_ALL_RETRIES} 次重试前等待 {delay:?}）: {err}",
-                        crate::display_path(&path.to_string_lossy()),
-                        attempt = attempt,
-                        REMOVE_DIR_ALL_RETRIES = REMOVE_DIR_ALL_RETRIES,
-                        delay = delay,
-                        err = err
+                        crate::display_path(&path.to_string_lossy())
                     ),
                 );
                 std::thread::sleep(delay);
@@ -330,11 +326,7 @@ fn collect_via_mft(
         Err(err) => {
             crate::diag::log_warn(
                 "indexer",
-                tr!(
-                    "拍 USN 游标快照失败（{volume}），MFT 快速路径整体回退: {err:#}",
-                    volume = volume,
-                    err = err
-                ),
+                tr!("拍 USN 游标快照失败（{volume}），MFT 快速路径整体回退: {err:#}"),
             );
             return None;
         }
@@ -348,11 +340,7 @@ fn collect_via_mft(
         Err(err) => {
             crate::diag::log_warn(
                 "indexer",
-                tr!(
-                    "MFT 快速枚举失败（{volume}），回退到目录遍历: {err:#}",
-                    volume = volume,
-                    err = err
-                ),
+                tr!("MFT 快速枚举失败（{volume}），回退到目录遍历: {err:#}"),
             );
             return None;
         }
@@ -362,8 +350,7 @@ fn collect_via_mft(
         tr!(
             "MFT 快速枚举（{volume}）：整卷扫到 {} 条记录，落在监听根内 {} 条",
             stats.scanned,
-            stats.matched,
-            volume = volume
+            stats.matched
         ),
     );
     // MFT 枚举本身不像 walkdir 那样能按目录下钻剪枝，只能拿到重建好的完整路径
@@ -1130,11 +1117,7 @@ fn rebuild_plans_locked(
                 crate::diag::log_warn(
                     "indexer",
                     tr!(
-                        "全量重建撞上瞬时的索引写入中断（第 {attempt}/{REBUILD_RETRIES} 次，常见于杀毒/EDR 软件实时扫描新建文件），等待 {delay:?} 后在新暂存代际重试（现役索引未受影响）: {err:#}",
-                        attempt = attempt,
-                        REBUILD_RETRIES = REBUILD_RETRIES,
-                        delay = delay,
-                        err = err
+                        "全量重建撞上瞬时的索引写入中断（第 {attempt}/{REBUILD_RETRIES} 次，常见于杀毒/EDR 软件实时扫描新建文件），等待 {delay:?} 后在新暂存代际重试（现役索引未受影响）: {err:#}"
                     ),
                 );
                 std::thread::sleep(delay);

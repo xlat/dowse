@@ -300,10 +300,7 @@ pub fn read_configured_storage_dir(config_path: &Path) -> Option<PathBuf> {
         Err(err) => {
             crate::diag::log_warn(
                 "storage",
-                tr!(
-                    "读取存储目录配置失败（已短退避重试，回退默认路径）: {err:#}",
-                    err = err
-                ),
+                tr!("读取存储目录配置失败（已短退避重试，回退默认路径）: {err:#}"),
             );
             None
         }
@@ -436,10 +433,7 @@ fn copy_index_dir_recursive(
 ) -> Result<u64> {
     if let Some(gen_id) = active_generation {
         if !is_safe_generation_id(gen_id) {
-            bail!(tr!(
-                "源索引元数据中的代际标识非法: {gen_id:?}",
-                gen_id = gen_id
-            ));
+            bail!(tr!("源索引元数据中的代际标识非法: {gen_id:?}"));
         }
         let src_gen = crate::meta::generation_dir(src, gen_id);
         if !src_gen.is_dir() {
@@ -666,8 +660,7 @@ pub fn migrate_storage_files(
         && !is_safe_generation_id(gen_id)
     {
         bail!(tr!(
-            "源索引元数据中的代际标识非法，迁移校验失败: {gen_id:?}",
-            gen_id = gen_id
+            "源索引元数据中的代际标识非法，迁移校验失败: {gen_id:?}"
         ));
     }
     let old_active_generation = old_loaded_meta

@@ -119,9 +119,7 @@ impl NotifyEventSource {
             match res {
                 Ok(event) => translate_event(&event, &tx),
                 // 单个监听错误（某个子目录权限变化等）不该掀翻整条流水线，记日志继续。
-                Err(err) => {
-                    crate::diag::log_warn("watch", tr!("文件监听回调出错: {err}", err = err))
-                }
+                Err(err) => crate::diag::log_warn("watch", tr!("文件监听回调出错: {err}")),
             }
         })
         .context(crate::i18n::tr_str("创建文件监听器失败"))?;
@@ -147,8 +145,7 @@ impl NotifyEventSource {
                         "watch",
                         tr!(
                             "跳过无法监听的根目录（待上线后自动热补挂）{}: {err:#}",
-                            crate::display_path(&root.to_string_lossy()),
-                            err = err
+                            crate::display_path(&root.to_string_lossy())
                         ),
                     );
                     offline_roots.push(root.clone());
@@ -263,8 +260,7 @@ impl WatchGuard for NotifyGuard {
                             "watch",
                             tr!(
                                 "离线根目录探测恢复但挂载监听暂未成功，稍后重试 {}: {err:#}",
-                                crate::display_path(&root.to_string_lossy()),
-                                err = err
+                                crate::display_path(&root.to_string_lossy())
                             ),
                         );
                         remaining.push(root);
@@ -624,8 +620,7 @@ fn run_watch_loop_with_guard(
                             "watch",
                             tr!(
                                 "热补挂根目录对账失败 {}: {err:#}",
-                                crate::display_path(&recovered_root.to_string_lossy()),
-                                err = err
+                                crate::display_path(&recovered_root.to_string_lossy())
                             ),
                         );
                         on_progress(WatchProgress::CommitFailed(err.to_string()));
@@ -719,7 +714,7 @@ fn flush_batch_with_backoff(
 }
 
 fn log_move_failure(err: &anyhow::Error) {
-    crate::diag::log_warn("watch", tr!("更新盘符失败，稍后重试: {err:#}", err = err));
+    crate::diag::log_warn("watch", tr!("更新盘符失败，稍后重试: {err:#}"));
 }
 
 /// 按卷判定自动选监听路径的入口（里程碑 6）：每个根探测 NTFS + 管理员权限，
@@ -809,16 +804,13 @@ pub fn watch_roots_auto(
             }
             let mut guard = updater.lock().unwrap_or_else(|e| e.into_inner());
             if let Err(err) = crate::reconcile::reconcile_orphans(&protected_roots, &mut guard) {
-                crate::diag::log_warn("watch", tr!("孤儿文档清理失败: {err:#}", err = err));
+                crate::diag::log_warn("watch", tr!("孤儿文档清理失败: {err:#}"));
             }
         }
         Err(err) => {
             crate::diag::log_warn(
                 "watch",
-                tr!(
-                    "读取已注册根目录列表失败，跳过本次孤儿文档清理以保护存量索引: {err:#}",
-                    err = err
-                ),
+                tr!("读取已注册根目录列表失败，跳过本次孤儿文档清理以保护存量索引: {err:#}"),
             );
         }
     }
@@ -858,10 +850,7 @@ pub fn watch_roots_auto(
                 // 整体退回 walkdir + notify，下次启动再重新探测。
                 crate::diag::log_warn(
                     "watch",
-                    tr!(
-                        "快速路径初始化失败，本次运行整体退回 walkdir + notify: {err:#}",
-                        err = err
-                    ),
+                    tr!("快速路径初始化失败，本次运行整体退回 walkdir + notify: {err:#}"),
                 );
                 slow_roots.append(&mut fast_roots);
                 None
@@ -885,8 +874,7 @@ pub fn watch_roots_auto(
                     "watch",
                     tr!(
                         "启动对账 {} 失败: {err:#}",
-                        crate::display_path(&root.to_string_lossy()),
-                        err = err
+                        crate::display_path(&root.to_string_lossy())
                     ),
                 );
             }
@@ -932,8 +920,7 @@ pub fn watch_roots_auto(
                             "watch",
                             tr!(
                                 "启动对账 {} 失败: {err:#}",
-                                crate::display_path(&root.to_string_lossy()),
-                                err = err
+                                crate::display_path(&root.to_string_lossy())
                             ),
                         );
                     }
@@ -952,17 +939,11 @@ pub fn watch_roots_auto(
                             DEFAULT_OFFLINE_PROBE_INTERVAL,
                             move |p| on_progress(p),
                         ) {
-                            crate::diag::log_warn(
-                                "watch",
-                                tr!("慢车道监听退出: {err:#}", err = err),
-                            );
+                            crate::diag::log_warn("watch", tr!("慢车道监听退出: {err:#}"));
                         }
                     }
                     Err(err) => {
-                        crate::diag::log_warn(
-                            "watch",
-                            tr!("慢车道监听器创建失败: {err:#}", err = err),
-                        );
+                        crate::diag::log_warn("watch", tr!("慢车道监听器创建失败: {err:#}"));
                     }
                 }
             }))
@@ -1020,10 +1001,7 @@ fn run_fast_with_slow_fallback(
             }
             crate::diag::log_warn(
                 "watch",
-                tr!(
-                    "快车道异常退出，自动补跑对账并切入 walkdir + notify 慢车道继续监听: {err:#}",
-                    err = err
-                ),
+                tr!("快车道异常退出，自动补跑对账并切入 walkdir + notify 慢车道继续监听: {err:#}"),
             );
             for root in fast_roots {
                 if stop_for_fallback.load(Ordering::Relaxed) {
@@ -1036,8 +1014,7 @@ fn run_fast_with_slow_fallback(
                         "watch",
                         tr!(
                             "快车道降级补账 {} 失败: {rec_err:#}",
-                            crate::display_path(&root.to_string_lossy()),
-                            rec_err = rec_err
+                            crate::display_path(&root.to_string_lossy())
                         ),
                     );
                 }

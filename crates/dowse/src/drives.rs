@@ -168,9 +168,7 @@ fn warn_blocked_once(blocked: &RootMove) {
     crate::diag::log_warn(
         "drives",
         tr!(
-            "{from} 所在的盘现在是 {to}，但这个路径已经属于另一个已注册目录，暂不同步。请给其中一个盘换个盘符",
-            from = from,
-            to = to
+            "{from} 所在的盘现在是 {to}，但这个路径已经属于另一个已注册目录，暂不同步。请给其中一个盘换个盘符"
         ),
     );
 }
@@ -207,8 +205,7 @@ pub(crate) fn follow(
             tr!(
                 "盘符已变化: {} → {}（共更新 {documents} 篇文档）",
                 crate::display_path(&m.from.to_string_lossy()),
-                crate::display_path(&m.to.to_string_lossy()),
-                documents = documents
+                crate::display_path(&m.to.to_string_lossy())
             ),
         );
     }
