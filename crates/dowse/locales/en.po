@@ -216,9 +216,6 @@ msgstr "Sync done: {}  [{} added / {} updated / {} removed]"
 msgid "警告: 孤儿文档清理失败: {err:#}"
 msgstr "Warning: failed to clean up orphaned documents: {err:#}"
 
-msgid "警告: 跳过不存在的根目录 {}（可用 `dowse roots remove` 移除）"
-msgstr "Warning: skipping missing folder {} (remove it with `dowse roots remove`)"
-
 msgid "  {}  [新增 {} / 更新 {} / 清理 {}]"
 msgstr "  {}  [{} added / {} updated / {} removed]"
 
@@ -878,9 +875,6 @@ msgstr "The target index has the wrong number of documents (expected {}, found {
 
 msgid "起始时间 ({since}) 不能晚于截止时间 ({until})"
 msgstr "The start time ({since}) cannot be later than the end time ({until})"
-
-msgid "未知的 kind 值 \"{other}\"，只支持 \"image\" / \"text\" / \"all\""
-msgstr "Unknown kind \"{other}\", use \"image\" / \"text\" / \"all\""
 
 msgid "增量更新批次已响应停止信号取消"
 msgstr "The update batch was cancelled"
