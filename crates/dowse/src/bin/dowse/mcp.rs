@@ -2933,10 +2933,12 @@ mod tests {
         assert_eq!(o1.total_hits, 1);
         assert_eq!(o2.total_hits, 1);
 
-        let ptr_before = {
+        // 留一个 `Weak` 占住这块内存：旧 Searcher 释放后地址可能被新的复用，指针比较会误判。
+        let weak_before = {
             let guard = server.searcher_cache.lock().unwrap();
-            Arc::as_ptr(&guard.as_ref().unwrap().searcher) as usize
+            Arc::downgrade(&guard.as_ref().unwrap().searcher)
         };
+        let ptr_before = weak_before.as_ptr() as usize;
 
         // 2) 同代际增量提交：缓存命中 + reload() 立即看到新文档，指针不变
         let beta_path = root.path().join("beta.md");
