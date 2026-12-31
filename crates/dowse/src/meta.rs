@@ -473,10 +473,7 @@ pub fn active_tantivy_dir(index_dir: &Path) -> Result<PathBuf> {
     match meta.active_generation.as_deref() {
         Some(gen_id) => {
             if !is_safe_generation_id(gen_id) {
-                bail!(tr!(
-                    "索引元数据中的代际标识无效: \"{gen_id}\"，请重建索引",
-                    gen_id = gen_id
-                ));
+                bail!(tr!("索引元数据中的代际标识无效: \"{gen_id}\"，请重建索引"));
             }
             Ok(generation_dir(index_dir, gen_id))
         }
@@ -580,8 +577,7 @@ pub fn cleanup_stale_generations(index_dir: &Path) -> usize {
                         "meta",
                         tr!(
                             "清理旧索引代际 {} 暂未成功（可能仍有读取句柄），稍后重试: {err}",
-                            crate::display_path(&entry_path.to_string_lossy()),
-                            err = err
+                            crate::display_path(&entry_path.to_string_lossy())
                         ),
                     );
                 }
@@ -640,11 +636,7 @@ pub(crate) fn save_usn_cursor(index_dir: &Path, volume: &VolumeKey, cursor: UsnC
         Err(err) => {
             crate::diag::log_warn(
                 "meta",
-                tr!(
-                    "持久化 USN 游标失败（获取元数据锁失败，{volume}）: {err:#}",
-                    volume = volume,
-                    err = err
-                ),
+                tr!("持久化 USN 游标失败（获取元数据锁失败，{volume}）: {err:#}"),
             );
             return;
         }
@@ -654,25 +646,14 @@ pub(crate) fn save_usn_cursor(index_dir: &Path, volume: &VolumeKey, cursor: UsnC
         Err(err) => {
             crate::diag::log_warn(
                 "meta",
-                tr!(
-                    "持久化 USN 游标失败（读不到索引元数据，{volume}）: {err:#}",
-                    volume = volume,
-                    err = err
-                ),
+                tr!("持久化 USN 游标失败（读不到索引元数据，{volume}）: {err:#}"),
             );
             return;
         }
     };
     meta.usn_cursors.insert(volume.clone(), cursor);
     if let Err(err) = save_meta(index_dir, &meta) {
-        crate::diag::log_warn(
-            "meta",
-            tr!(
-                "持久化 USN 游标失败（{volume}）: {err:#}",
-                volume = volume,
-                err = err
-            ),
-        );
+        crate::diag::log_warn("meta", tr!("持久化 USN 游标失败（{volume}）: {err:#}"));
     }
 }
 
@@ -690,11 +671,7 @@ pub(crate) fn save_usn_cursor_if_generation(
         Err(err) => {
             crate::diag::log_warn(
                 "meta",
-                tr!(
-                    "持久化 USN 游标失败（获取元数据锁失败，{volume}）: {err:#}",
-                    volume = volume,
-                    err = err
-                ),
+                tr!("持久化 USN 游标失败（获取元数据锁失败，{volume}）: {err:#}"),
             );
             return false;
         }
@@ -704,11 +681,7 @@ pub(crate) fn save_usn_cursor_if_generation(
         Err(err) => {
             crate::diag::log_warn(
                 "meta",
-                tr!(
-                    "持久化 USN 游标失败（读不到索引元数据，{volume}）: {err:#}",
-                    volume = volume,
-                    err = err
-                ),
+                tr!("持久化 USN 游标失败（读不到索引元数据，{volume}）: {err:#}"),
             );
             return false;
         }
@@ -719,22 +692,14 @@ pub(crate) fn save_usn_cursor_if_generation(
             tr!(
                 "拒绝旧代际 USN 游标覆盖新代际（期望 {:?}，当前 {:?}，卷 {volume}）",
                 expected_gen,
-                meta.active_generation,
-                volume = volume
+                meta.active_generation
             ),
         );
         return false;
     }
     meta.usn_cursors.insert(volume.clone(), cursor);
     if let Err(err) = save_meta(index_dir, &meta) {
-        crate::diag::log_warn(
-            "meta",
-            tr!(
-                "持久化 USN 游标失败（{volume}）: {err:#}",
-                volume = volume,
-                err = err
-            ),
-        );
+        crate::diag::log_warn("meta", tr!("持久化 USN 游标失败（{volume}）: {err:#}"));
         return false;
     }
     true

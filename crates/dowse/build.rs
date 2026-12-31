@@ -42,14 +42,14 @@ fn main() {
         for (id, translations) in &texts {
             writeln!(
                 macros,
-                "    ({} $($args:tt)*) => {{ ::std::format!({} $($args)*) }};",
+                "    ($zh:tt {} $($args:tt)*) => {{ ::dowse_macros::format_at!($zh, {} $($args)*) }};",
                 po::quote(id),
                 po::quote(&translations[i]),
             )
             .unwrap();
         }
         // 还没登记的文案显示原文。
-        macros.push_str("    ($($args:tt)*) => { ::std::format!($($args)*) };\n}\n");
+        macros.push_str("    ($zh:tt $($args:tt)*) => { ::std::format!($($args)*) };\n}\n");
     }
 
     let mut table = String::from("&[\n");

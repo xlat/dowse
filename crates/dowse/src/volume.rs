@@ -143,10 +143,7 @@ fn log_capability(root: &Path, capability: &RootCapability) {
         RootCapability::Fast { volume } => {
             crate::diag::log_info(
                 "volume",
-                tr!(
-                    "{volume}: NTFS + 管理员权限，启用 MFT/USN 快速路径",
-                    volume = volume
-                ),
+                tr!("{volume}: NTFS + 管理员权限，启用 MFT/USN 快速路径"),
             );
         }
         RootCapability::Fallback { reason } => {
@@ -154,8 +151,7 @@ fn log_capability(root: &Path, capability: &RootCapability) {
                 "volume",
                 tr!(
                     "{}: 走现有 walkdir + notify 路径（{reason}）",
-                    crate::display_path(&root.to_string_lossy()),
-                    reason = reason
+                    crate::display_path(&root.to_string_lossy())
                 ),
             );
         }
@@ -329,7 +325,7 @@ mod platform {
         };
         if !fs_name.eq_ignore_ascii_case("NTFS") {
             return RootCapability::Fallback {
-                reason: tr!("非 NTFS 卷（{fs_name}）", fs_name = fs_name),
+                reason: tr!("非 NTFS 卷（{fs_name}）"),
             };
         }
         let volume = format!(
@@ -344,10 +340,7 @@ mod platform {
                 RootCapability::Fast { volume }
             }
             Err(err) => RootCapability::Fallback {
-                reason: tr!(
-                    "未获管理员权限，该卷改用通用索引方式，功能不受影响: {err}",
-                    err = err
-                ),
+                reason: tr!("未获管理员权限，该卷改用通用索引方式，功能不受影响: {err}"),
             },
         }
     }
