@@ -65,28 +65,18 @@ pub fn reconcile_with_progress(
     mut on_progress: impl FnMut(IndexProgress),
 ) -> Result<ReconcileStats> {
     if !is_root_accessible(root) {
-        anyhow::bail!(
-            "{}",
-            crate::tr!(
-                "索引根目录当前离线或不可访问，已跳过对账以保护存量索引: {}",
-                "The folder is offline or not accessible. Sync was skipped to protect its indexed documents: {}",
-                "Le dossier est hors ligne ou inaccessible. Synchronisation ignorée pour protéger ses documents indexés : {}",
-                root.display(),
-            )
-        );
+        anyhow::bail!(tr!(
+            "索引根目录当前离线或不可访问，已跳过对账以保护存量索引: {}",
+            root.display()
+        ));
     }
     let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let root = canonical_root.as_path();
     if !is_root_accessible(root) {
-        anyhow::bail!(
-            "{}",
-            crate::tr!(
-                "索引根目录当前离线或不可访问，已跳过对账以保护存量索引: {}",
-                "The folder is offline or not accessible. Sync was skipped to protect its indexed documents: {}",
-                "Le dossier est hors ligne ou inaccessible. Synchronisation ignorée pour protéger ses documents indexés : {}",
-                root.display(),
-            )
-        );
+        anyhow::bail!(tr!(
+            "索引根目录当前离线或不可访问，已跳过对账以保护存量索引: {}",
+            root.display()
+        ));
     }
 
     let scanning = |processed: usize, path: PathBuf| IndexProgress {
@@ -208,11 +198,7 @@ pub fn reconcile_with_progress(
     if requeued_ocr {
         OcrQueue::for_index_dir(&index_dir)
             .save()
-            .context(crate::i18n::pick(
-                "保存启动对账补排的 OCR 队列状态失败",
-                "Failed to save the OCR queue after the startup sync",
-                "Échec de la sauvegarde de la file OCR après la synchronisation de démarrage",
-            ))?;
+            .context(crate::i18n::tr_str("保存启动对账补排的 OCR 队列状态失败"))?;
     }
     remove_batch.extend(upsert_batch);
     if !remove_batch.is_empty() {

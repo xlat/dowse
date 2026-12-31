@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use dowse::i18n::pick;
+use dowse::i18n::tr_str;
 use dowse::{IndexProgress, IndexStage, display_path, tr};
 
 const REDRAW_INTERVAL: Duration = Duration::from_millis(120);
@@ -107,10 +107,10 @@ impl Progress {
     /// 核心库 [`IndexProgress`] 回调的统一入口。
     pub fn on_index(&self, progress: IndexProgress) {
         let label = match progress.stage {
-            IndexStage::Scanning => pick("扫描文件", "Scanning files", "Recherche des fichiers"),
-            IndexStage::Indexing => pick("索引", "Indexing", "Indexation"),
-            IndexStage::Committing => pick("保存索引", "Saving the index", "Enregistrement"),
-            IndexStage::Merging => pick("整理索引", "Optimizing the index", "Optimisation"),
+            IndexStage::Scanning => tr_str("扫描文件"),
+            IndexStage::Indexing => tr_str("索引"),
+            IndexStage::Committing => tr_str("保存索引"),
+            IndexStage::Merging => tr_str("整理索引"),
         };
         self.set(label, progress.processed, progress.total, &progress.path);
         if self.ticker.is_none()
@@ -135,19 +135,8 @@ impl Drop for Progress {
 
 fn plain_line(done: usize, total: Option<usize>) -> String {
     match total {
-        Some(total) => tr!(
-            "  已处理 {}/{} 个文件…",
-            "  Processed {}/{} files…",
-            "  {}/{} fichiers traités…",
-            done,
-            total,
-        ),
-        None => tr!(
-            "  已处理 {} 个文件…",
-            "  Processed {} files…",
-            "  {} fichiers traités…",
-            done,
-        ),
+        Some(total) => tr!("  已处理 {}/{} 个文件…", done, total),
+        None => tr!("  已处理 {} 个文件…", done),
     }
 }
 
@@ -168,12 +157,7 @@ fn render(state: &State, elapsed: Duration, frame: usize, columns: usize) -> Str
         && (1..total).contains(&state.done)
     {
         let left = elapsed.mul_f64((total - state.done) as f64 / state.done as f64);
-        line += &tr!(
-            ", 剩余约 {}",
-            ", about {} left",
-            ", reste environ {}",
-            clock(left)
-        );
+        line += &tr!(", 剩余约 {}", clock(left));
     }
     // 写满最后一列会让部分终端自动换行，原地刷新就失效了，所以留一列。
     let columns = columns.saturating_sub(1);

@@ -1,3 +1,7 @@
+#[macro_use]
+#[path = "../../tr.rs"]
+mod tr;
+
 mod cli_lang;
 mod mcp;
 mod progress;
@@ -8,7 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
 use clap::{ArgAction, CommandFactory, FromArgMatches, Parser, Subcommand};
-use dowse::i18n::{Lang, lang, pick, set_lang};
+use dowse::i18n::{Lang, lang, set_lang, tr_str};
 use dowse::{
     DEFAULT_WORKERS, IndexRules, IndexUpdater, InspectOptions, OcrPipeline, RootOptions,
     RulePreset, SearchFilters, Searcher, SortMode, WatchProgress, builtin_presets, display_path,
@@ -243,21 +247,16 @@ enum PresetAction {
 
 /// CLI 遇到桌面端或 `dowse watch` 持有排他写入锁时的统一提示文案（绝不误导去跑 `dowse index`）。
 fn writer_lock_busy_hint() -> &'static str {
-    pick(
+    tr_str(
         "索引写入锁正被后台常驻 dowse-app 或 dowse watch 占用；请通过桌面端设置操作，或先关闭后台监听进程后重试",
-        "The index write lock is held by a running dowse-app or dowse watch. Use the desktop settings instead, or stop that process and try again",
-        "Le verrou d'écriture de l'index est détenu par dowse-app ou dowse watch. Passez par les réglages de l'app, ou fermez ce processus puis réessayez",
     )
 }
 
 /// 默认数据目录 `%LOCALAPPDATA%\dowse\data`，存放 `config.json`（及未自定义存储目录时的
 /// 默认索引）。
 fn default_data_dir() -> Result<PathBuf> {
-    let dirs = directories::ProjectDirs::from("", "", "dowse").context(pick(
-        "拿不到用户数据目录",
-        "Cannot find the user data directory",
-        "Dossier de données utilisateur introuvable",
-    ))?;
+    let dirs =
+        directories::ProjectDirs::from("", "", "dowse").context(tr_str("拿不到用户数据目录"))?;
     Ok(dirs.data_local_dir().to_path_buf())
 }
 
@@ -339,11 +338,7 @@ fn open_cli_updater(index_dir: &Path) -> Result<IndexUpdater> {
         if is_lock_busy_error(&err) {
             err.context(writer_lock_busy_hint())
         } else {
-            err.context(pick(
-                "打不开索引写入端，先跑 `dowse index <目录>` 建一次索引；若是升级后索引版本不符，请跑 `dowse roots rebuild`",
-                "Cannot open the index for writing. Run `dowse index <dir>` first to build an index, or `dowse roots rebuild` if the index version no longer matches after an upgrade",
-                "Impossible d'ouvrir l'index en écriture. Lancez d'abord `dowse index <dossier>` pour créer un index, ou `dowse roots rebuild` si la version de l'index ne correspond plus après une mise à jour",
-            ))
+            err.context(tr_str("打不开索引写入端，先跑 `dowse index <目录>` 建一次索引；若是升级后索引版本不符，请跑 `dowse roots rebuild`"))
         }
     })
 }
@@ -395,79 +390,28 @@ fn validate_global_index_overwrite(
         return Ok(());
     }
     if is_inside_temp_dir(target_dir, temp_dir) {
-        anyhow::bail!(
-            "{}",
-            tr!(
-                "拒绝将临时目录写入全局 Dowse 索引：{}\n\
-             测试或沙箱请显式设置环境变量 DOWSE_INDEX_DIR=<隔离索引目录>；\n\
-             如确实要写入全局索引，请追加 --force。",
-                "Refusing to write a temporary directory into the global Dowse index: {}\n\
-                 For tests or sandboxes, set the environment variable DOWSE_INDEX_DIR=<isolated index dir>.\n\
-                 To write to the global index anyway, add --force.",
-                "Refus d'écrire un dossier temporaire dans l'index global de Dowse : {}\n\
-                 Pour un test ou un bac à sable, définissez la variable d'environnement DOWSE_INDEX_DIR=<dossier d'index isolé>.\n\
-                 Pour écrire quand même dans l'index global, ajoutez --force.",
-                display_path(&target_dir.to_string_lossy()),
-            )
-        );
+        anyhow::bail!(tr!(
+            "拒绝将临时目录写入全局 Dowse 索引：{}\n测试或沙箱请显式设置环境变量 DOWSE_INDEX_DIR=<隔离索引目录>；\n如确实要写入全局索引，请追加 --force。",
+            display_path(&target_dir.to_string_lossy())
+        ));
     }
     if existing_roots.len() >= 2 {
         let shown = display_path(&target_dir.to_string_lossy());
-        anyhow::bail!(
-            "{}",
-            tr!(
-                "拒绝覆盖全局多根目录索引：当前全局索引已注册 {} 个目录，\
-             执行 `dowse index` 会清空其余全部目录，仅保留 `{}`。\n\
-             新增目录请用：dowse add \"{}\"\n\
-             增量对账请用：dowse roots reconcile\n\
-             重建全部已注册目录（含版本升级后）请用：dowse roots rebuild\n\
-             隔离测试请设置：DOWSE_INDEX_DIR=<隔离索引目录>\n\
-             如确实要清空并重建全局索引，请追加 --force。",
-                "Refusing to overwrite a global index with several folders: {} folders are registered, and `dowse index` would drop all of them except `{}`.\n\
-                 To add a folder: dowse add \"{}\"\n\
-                 To sync changes: dowse roots reconcile\n\
-                 To rebuild all registered folders (e.g. after an upgrade): dowse roots rebuild\n\
-                 For isolated tests, set: DOWSE_INDEX_DIR=<isolated index dir>\n\
-                 To wipe and rebuild the global index anyway, add --force.",
-                "Refus d'écraser un index global contenant plusieurs dossiers : {} dossiers sont enregistrés, et `dowse index` les retirerait tous sauf `{}`.\n\
-                 Pour ajouter un dossier : dowse add \"{}\"\n\
-                 Pour synchroniser les changements : dowse roots reconcile\n\
-                 Pour reconstruire tous les dossiers enregistrés (après une mise à jour par exemple) : dowse roots rebuild\n\
-                 Pour un test isolé, définissez : DOWSE_INDEX_DIR=<dossier d'index isolé>\n\
-                 Pour vider et reconstruire quand même l'index global, ajoutez --force.",
-                existing_roots.len(),
-                shown,
-                shown,
-            )
-        );
+        anyhow::bail!(tr!(
+            "拒绝覆盖全局多根目录索引：当前全局索引已注册 {} 个目录，执行 `dowse index` 会清空其余全部目录，仅保留 `{}`。\n新增目录请用：dowse add \"{}\"\n增量对账请用：dowse roots reconcile\n重建全部已注册目录（含版本升级后）请用：dowse roots rebuild\n隔离测试请设置：DOWSE_INDEX_DIR=<隔离索引目录>\n如确实要清空并重建全局索引，请追加 --force。",
+            existing_roots.len(),
+            shown,
+            shown
+        ));
     }
     if existing_roots.len() == 1 && !dowse::same_root_path(&existing_roots[0], target_dir) {
         let existing_shown = display_path(&existing_roots[0].to_string_lossy());
         let shown = display_path(&target_dir.to_string_lossy());
-        anyhow::bail!(
-            "{}",
-            tr!(
-                "拒绝覆盖全局索引已有根目录：当前全局索引已注册 `{existing_shown}`，\
-             执行 `dowse index` 会清空原目录并替换为 `{shown}`。\n\
-             新增目录请用：dowse add \"{shown}\"\n\
-             增量对账请用：dowse roots reconcile\n\
-             重建全部已注册目录（含版本升级后）请用：dowse roots rebuild\n\
-             隔离测试请设置：DOWSE_INDEX_DIR=<隔离索引目录>\n\
-             如确实要覆盖并重建全局索引，请追加 --force。",
-                "Refusing to replace the folder in the global index: `{existing_shown}` is registered, and `dowse index` would drop it in favor of `{shown}`.\n\
-                 To add a folder: dowse add \"{shown}\"\n\
-                 To sync changes: dowse roots reconcile\n\
-                 To rebuild all registered folders (e.g. after an upgrade): dowse roots rebuild\n\
-                 For isolated tests, set: DOWSE_INDEX_DIR=<isolated index dir>\n\
-                 To overwrite and rebuild the global index anyway, add --force.",
-                "Refus de remplacer le dossier de l'index global : `{existing_shown}` est enregistré, et `dowse index` le remplacerait par `{shown}`.\n\
-                 Pour ajouter un dossier : dowse add \"{shown}\"\n\
-                 Pour synchroniser les changements : dowse roots reconcile\n\
-                 Pour reconstruire tous les dossiers enregistrés (après une mise à jour par exemple) : dowse roots rebuild\n\
-                 Pour un test isolé, définissez : DOWSE_INDEX_DIR=<dossier d'index isolé>\n\
-                 Pour écraser et reconstruire quand même l'index global, ajoutez --force.",
-            )
-        );
+        anyhow::bail!(tr!(
+            "拒绝覆盖全局索引已有根目录：当前全局索引已注册 `{existing_shown}`，执行 `dowse index` 会清空原目录并替换为 `{shown}`。\n新增目录请用：dowse add \"{shown}\"\n增量对账请用：dowse roots reconcile\n重建全部已注册目录（含版本升级后）请用：dowse roots rebuild\n隔离测试请设置：DOWSE_INDEX_DIR=<隔离索引目录>\n如确实要覆盖并重建全局索引，请追加 --force。",
+            existing_shown = existing_shown,
+            shown = shown
+        ));
     }
     Ok(())
 }
@@ -495,16 +439,10 @@ fn validate_global_add_root(
         return Ok(());
     }
     if is_inside_temp_dir(target_dir, temp_dir) {
-        anyhow::bail!(
-            "{}",
-            tr!(
-                "拒绝将临时目录写入全局 Dowse 索引：{}\n\
-             测试或沙箱请显式设置环境变量 DOWSE_INDEX_DIR=<隔离索引目录>。",
-                "Refusing to write a temporary directory into the global Dowse index: {}\nFor tests or sandboxes, set the environment variable DOWSE_INDEX_DIR=<isolated index dir>.",
-                "Refus d'écrire un dossier temporaire dans l'index global de Dowse : {}\nPour un test ou un bac à sable, définissez la variable d'environnement DOWSE_INDEX_DIR=<dossier d'index isolé>.",
-                display_path(&target_dir.to_string_lossy()),
-            )
-        );
+        anyhow::bail!(tr!(
+            "拒绝将临时目录写入全局 Dowse 索引：{}\n测试或沙箱请显式设置环境变量 DOWSE_INDEX_DIR=<隔离索引目录>。",
+            display_path(&target_dir.to_string_lossy())
+        ));
     }
     Ok(())
 }
@@ -522,34 +460,17 @@ fn validate_global_watch_target(
         && !roots.iter().any(|r| dowse::same_root_path(r, canon_target))
     {
         let shown = display_path(&canon_target.to_string_lossy());
-        anyhow::bail!(
-            "{}",
-            tr!(
-                "拒绝在未设置隔离 DOWSE_INDEX_DIR 时对未注册目录启动全局 `dowse watch`：{shown}\n\
-             如需将其加入全局索引，请先执行：dowse add \"{shown}\"\n\
-             如为临时目录调试或隔离测试，请设置：DOWSE_INDEX_DIR=<隔离索引目录>",
-                "Refusing to run a global `dowse watch` on an unregistered folder without an isolated DOWSE_INDEX_DIR: {shown}\n\
-                 To add it to the global index, first run: dowse add \"{shown}\"\n\
-                 To debug a temporary folder or run isolated tests, set: DOWSE_INDEX_DIR=<isolated index dir>",
-                "Refus de lancer un `dowse watch` global sur un dossier non enregistré sans DOWSE_INDEX_DIR isolé : {shown}\n\
-                 Pour l'ajouter à l'index global, lancez d'abord : dowse add \"{shown}\"\n\
-                 Pour déboguer un dossier temporaire ou faire un test isolé, définissez : DOWSE_INDEX_DIR=<dossier d'index isolé>",
-            )
-        );
+        anyhow::bail!(tr!(
+            "拒绝在未设置隔离 DOWSE_INDEX_DIR 时对未注册目录启动全局 `dowse watch`：{shown}\n如需将其加入全局索引，请先执行：dowse add \"{shown}\"\n如为临时目录调试或隔离测试，请设置：DOWSE_INDEX_DIR=<隔离索引目录>",
+            shown = shown
+        ));
     }
     Ok(())
 }
 
 fn validate_cli_search_limit(limit: usize) -> Result<()> {
     if limit == 0 {
-        anyhow::bail!(
-            "{}",
-            pick(
-                "limit (-n) 必须大于 0",
-                "limit (-n) must be greater than 0",
-                "limit (-n) doit être supérieur à 0",
-            )
-        );
+        anyhow::bail!(tr_str("limit (-n) 必须大于 0"));
     }
     Ok(())
 }
@@ -570,11 +491,7 @@ fn main() -> Result<()> {
             ocr,
             force,
         } => {
-            let dir = dir.canonicalize().context(pick(
-                "目标目录不存在",
-                "Target directory does not exist",
-                "Le dossier cible n'existe pas",
-            ))?;
+            let dir = dir.canonicalize().context(tr_str("目标目录不存在"))?;
             let idx_dir = index_dir()?;
             guard_global_index_command(
                 has_effective_index_dir_override(&idx_dir),
@@ -587,30 +504,19 @@ fn main() -> Result<()> {
                 respect_gitignore: gitignore,
                 ocr_enabled: ocr,
             };
-            println!(
-                "{}",
-                tr!(
-                    "索引目标: {}",
-                    "Indexing: {}",
-                    "Dossier à indexer : {}",
-                    dir.display(),
-                )
-            );
+            println!("{}", tr!("索引目标: {}", dir.display()));
             if gitignore.is_some() || ocr.is_some() {
                 let rules = load_rules(&idx_dir);
                 println!(
                     "{}",
                     tr!(
                         "根目录策略: .gitignore={}, 离线 OCR={}",
-                        "Folder options: .gitignore={}, offline OCR={}",
-                        "Options du dossier : .gitignore={}, OCR hors ligne={}",
                         flag_cn(root_opts.effective_respect_gitignore(&rules)),
-                        flag_cn(root_opts.effective_ocr_enabled()),
+                        flag_cn(root_opts.effective_ocr_enabled())
                     )
                 );
             }
-            let progress =
-                Progress::start(pick("扫描文件", "Scanning files", "Recherche des fichiers"));
+            let progress = Progress::start(tr_str("扫描文件"));
             let stats = rebuild_index_with_options_and_progress(&idx_dir, &dir, root_opts, |p| {
                 progress.on_index(p)
             })
@@ -621,12 +527,10 @@ fn main() -> Result<()> {
                     "{}",
                     tr!(
                         "完成: 收录 {} 个文件, 跳过 {} 个（其中 {} 个因体积超限）, 用时 {:.1}s",
-                        "Done: {} files indexed, {} skipped ({} over the size limit), in {:.1}s",
-                        "Terminé : {} fichiers indexés, {} ignorés (dont {} trop volumineux), en {:.1} s",
                         stats.indexed,
                         stats.skipped,
                         stats.skipped_oversize,
-                        stats.seconds,
+                        stats.seconds
                     )
                 );
             } else {
@@ -634,11 +538,9 @@ fn main() -> Result<()> {
                     "{}",
                     tr!(
                         "完成: 收录 {} 个文件, 跳过 {} 个, 用时 {:.1}s",
-                        "Done: {} files indexed, {} skipped, in {:.1}s",
-                        "Terminé : {} fichiers indexés, {} ignorés, en {:.1} s",
                         stats.indexed,
                         stats.skipped,
-                        stats.seconds,
+                        stats.seconds
                     )
                 );
             }
@@ -659,14 +561,7 @@ fn main() -> Result<()> {
         } => {
             let query_str = query.join(" ");
             if query_str.trim().is_empty() {
-                anyhow::bail!(
-                    "{}",
-                    pick(
-                        "查询词不能为空，用法：dowse search <词> [更多词…]",
-                        "The query cannot be empty. Usage: dowse search <word> [more words…]",
-                        "La recherche ne peut pas être vide. Utilisation : dowse search <mot> [autres mots…]",
-                    )
-                );
+                anyhow::bail!(tr_str("查询词不能为空，用法：dowse search <词> [更多词…]"));
             }
             validate_cli_search_limit(limit)?;
             let searcher = Searcher::open(&index_dir()?)?;
@@ -680,11 +575,7 @@ fn main() -> Result<()> {
             {
                 eprintln!(
                     "{}",
-                    tr!(
-                        "未知的排序方式 \"{raw}\"，已回退到相关性排序。",
-                        "Unknown sort order \"{raw}\", using relevance instead.",
-                        "Ordre de tri inconnu \"{raw}\", tri par pertinence utilisé à la place.",
-                    )
+                    tr!("未知的排序方式 \"{raw}\"，已回退到相关性排序。", raw = raw)
                 );
             }
             // clap 的 value_delimiter 已经按逗号拆好；清洗规则（剔空串/trim/小写）
@@ -713,12 +604,7 @@ fn main() -> Result<()> {
             if hits.is_empty() {
                 println!(
                     "{}",
-                    tr!(
-                        "没搜到。索引里共 {} 篇文档。",
-                        "No results. The index contains {} documents.",
-                        "Aucun résultat. L'index contient {} documents.",
-                        searcher.num_docs(),
-                    )
+                    tr!("没搜到。索引里共 {} 篇文档。", searcher.num_docs())
                 );
                 return Ok(());
             }
@@ -773,11 +659,7 @@ fn main() -> Result<()> {
 /// 索引从头重建）。报告风格跟 `dowse index` 保持一致。
 fn add_root_cmd(dir: PathBuf, root_opts: Option<RootOptions>) -> Result<()> {
     let index = index_dir()?;
-    let dir = dir.canonicalize().context(pick(
-        "目标目录不存在",
-        "Target directory does not exist",
-        "Le dossier cible n'existe pas",
-    ))?;
+    let dir = dir.canonicalize().context(tr_str("目标目录不存在"))?;
     validate_global_add_root(
         has_effective_index_dir_override(&index),
         &dir,
@@ -785,12 +667,7 @@ fn add_root_cmd(dir: PathBuf, root_opts: Option<RootOptions>) -> Result<()> {
     )?;
     println!(
         "{}",
-        tr!(
-            "增量补扫新根: {}",
-            "Adding folder: {}",
-            "Ajout du dossier : {}",
-            display_path(&dir.to_string_lossy()),
-        )
+        tr!("增量补扫新根: {}", display_path(&dir.to_string_lossy()))
     );
     if let Some(opts) = root_opts {
         let rules = load_rules(&index);
@@ -798,10 +675,8 @@ fn add_root_cmd(dir: PathBuf, root_opts: Option<RootOptions>) -> Result<()> {
             "{}",
             tr!(
                 "根目录策略: .gitignore={}, 离线 OCR={}",
-                "Folder options: .gitignore={}, offline OCR={}",
-                "Options du dossier : .gitignore={}, OCR hors ligne={}",
                 flag_cn(opts.effective_respect_gitignore(&rules)),
-                flag_cn(opts.effective_ocr_enabled()),
+                flag_cn(opts.effective_ocr_enabled())
             )
         );
     }
@@ -809,7 +684,7 @@ fn add_root_cmd(dir: PathBuf, root_opts: Option<RootOptions>) -> Result<()> {
     // 补扫复用一个现开的写入端；下面 drain_ocr_queue 会自己开一个写入端，一个索引
     // 同一时刻只能有一个 IndexWriter，所以补扫用完必须先 drop 掉再去跑 OCR。
     let mut updater = open_cli_updater(&index)?;
-    let progress = Progress::start(pick("扫描文件", "Scanning files", "Recherche des fichiers"));
+    let progress = Progress::start(tr_str("扫描文件"));
     let stats = index_root_incremental_with_options_and_progress(
         &index,
         &dir,
@@ -825,12 +700,10 @@ fn add_root_cmd(dir: PathBuf, root_opts: Option<RootOptions>) -> Result<()> {
             "{}",
             tr!(
                 "完成: 新增收录 {} 个文件, 跳过 {} 个（其中 {} 个因体积超限）, 用时 {:.1}s",
-                "Done: {} files added, {} skipped ({} over the size limit), in {:.1}s",
-                "Terminé : {} fichiers ajoutés, {} ignorés (dont {} trop volumineux), en {:.1} s",
                 stats.indexed,
                 stats.skipped,
                 stats.skipped_oversize,
-                stats.seconds,
+                stats.seconds
             )
         );
     } else {
@@ -838,11 +711,9 @@ fn add_root_cmd(dir: PathBuf, root_opts: Option<RootOptions>) -> Result<()> {
             "{}",
             tr!(
                 "完成: 新增收录 {} 个文件, 跳过 {} 个, 用时 {:.1}s",
-                "Done: {} files added, {} skipped, in {:.1}s",
-                "Terminé : {} fichiers ajoutés, {} ignorés, en {:.1} s",
                 stats.indexed,
                 stats.skipped,
-                stats.seconds,
+                stats.seconds
             )
         );
     }
@@ -859,7 +730,7 @@ fn add_root_cmd(dir: PathBuf, root_opts: Option<RootOptions>) -> Result<()> {
 
 /// 同步跑完 OCR 队列（带进度）并打印结果。
 fn run_ocr(index: &Path) -> Result<()> {
-    let label = pick("OCR 识别图片", "OCR on images", "OCR des images");
+    let label = tr_str("OCR 识别图片");
     let progress = Progress::start(label);
     let stats = drain_ocr_queue_with_progress(index, DEFAULT_WORKERS, |done, total| {
         progress.set(label, done, Some(total), Path::new(""));
@@ -874,42 +745,26 @@ fn print_ocr_stats(ocr_stats: dowse::OcrDrainStats) {
     if !ocr_stats.available {
         println!(
             "{}",
-            pick(
-                "未检测到可用的 OCR 语言包，跳过图片文字识别（截图/图片文字不会被索引）。",
-                "No OCR language pack found, skipping text recognition (text in screenshots and images will not be indexed).",
-                "Aucun module linguistique OCR trouvé : la reconnaissance de texte est ignorée (le texte des captures et des images ne sera pas indexé).",
-            )
+            tr_str("未检测到可用的 OCR 语言包，跳过图片文字识别（截图/图片文字不会被索引）。")
         );
     } else if ocr_stats.failed > 0 {
         println!(
             "{}",
             tr!(
                 "OCR 完成: 识别 {} 张图片，{} 张失败",
-                "OCR done: {} images recognized, {} failed",
-                "OCR terminé : {} images reconnues, {} en échec",
                 ocr_stats.processed,
-                ocr_stats.failed,
+                ocr_stats.failed
             )
         );
     } else if ocr_stats.processed > 0 {
-        println!(
-            "{}",
-            tr!(
-                "OCR 完成: 识别 {} 张图片",
-                "OCR done: {} images recognized",
-                "OCR terminé : {} images reconnues",
-                ocr_stats.processed,
-            )
-        );
+        println!("{}", tr!("OCR 完成: 识别 {} 张图片", ocr_stats.processed));
     }
     if ocr_stats.remaining > 0 {
         println!(
             "{}",
             tr!(
                 "还有 {} 张图片待识别，由桌面应用或 `dowse watch` 在后台继续处理。",
-                "{} images are still waiting for OCR. The desktop app or `dowse watch` will process them in the background.",
-                "{} images attendent encore l'OCR. L'application ou `dowse watch` les traitera en arrière-plan.",
-                ocr_stats.remaining,
+                ocr_stats.remaining
             )
         );
     }
@@ -924,11 +779,7 @@ fn run_mcp() -> Result<()> {
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
-        .context(pick(
-            "起 tokio runtime 失败",
-            "Failed to start the tokio runtime",
-            "Échec du démarrage du runtime tokio",
-        ))?
+        .context(tr_str("起 tokio runtime 失败"))?
         .block_on(run_mcp_async())
 }
 
@@ -949,20 +800,12 @@ async fn run_mcp_async() -> Result<()> {
         .serve(stdio())
         .await
         .inspect_err(|_| restore_lang())
-        .context(pick(
-            "MCP server 启动失败",
-            "Failed to start the MCP server",
-            "Échec du démarrage du serveur MCP",
-        ))?;
+        .context(tr_str("MCP server 启动失败"))?;
     service
         .waiting()
         .await
         .inspect_err(|_| restore_lang())
-        .context(pick(
-            "MCP server 异常退出",
-            "The MCP server stopped unexpectedly",
-            "Le serveur MCP s'est arrêté de façon inattendue",
-        ))?;
+        .context(tr_str("MCP server 异常退出"))?;
     Ok(())
 }
 
@@ -971,72 +814,26 @@ async fn run_mcp_async() -> Result<()> {
 fn status() -> Result<()> {
     let dir = index_dir()?;
     let status =
-        index_status(&dir).context(pick(
-            "读不到索引状态，先跑 `dowse index <目录>` 建一次索引；若是升级后索引版本不符，请跑 `dowse roots rebuild`",
-            "Cannot read the index status. Run `dowse index <dir>` first to build an index, or `dowse roots rebuild` if the index version no longer matches after an upgrade",
-            "Impossible de lire l'état de l'index. Lancez d'abord `dowse index <dossier>` pour créer un index, ou `dowse roots rebuild` si la version de l'index ne correspond plus après une mise à jour",
-        ))?;
+        index_status(&dir).context(tr_str("读不到索引状态，先跑 `dowse index <目录>` 建一次索引；若是升级后索引版本不符，请跑 `dowse roots rebuild`"))?;
 
+    println!("{}", tr!("索引位置: {}", dir.display()));
+    println!("{}", tr!("文档总数: {}", status.num_docs));
     println!(
         "{}",
-        tr!(
-            "索引位置: {}",
-            "Index location: {}",
-            "Emplacement de l'index : {}",
-            dir.display(),
-        )
-    );
-    println!(
-        "{}",
-        tr!(
-            "文档总数: {}",
-            "Documents: {}",
-            "Documents : {}",
-            status.num_docs,
-        )
-    );
-    println!(
-        "{}",
-        tr!(
-            "落盘体积: {}",
-            "Size on disk: {}",
-            "Taille sur le disque : {}",
-            human_bytes(status.disk_size_bytes),
-        )
+        tr!("落盘体积: {}", human_bytes(status.disk_size_bytes))
     );
     if let Some(t) = status.last_updated {
         // elapsed() 只在系统时钟回拨这种罕见情况会 Err，退化成"刚刚"即可。
         let ago = t
             .elapsed()
             .map(human_ago)
-            .unwrap_or_else(|_| pick("刚刚", "just now", "à l'instant").to_owned());
-        println!(
-            "{}",
-            tr!(
-                "最近更新: {ago}",
-                "Last updated: {ago}",
-                "Dernière mise à jour : {ago}",
-            )
-        );
+            .unwrap_or_else(|_| tr_str("刚刚").to_owned());
+        println!("{}", tr!("最近更新: {ago}", ago = ago));
     }
     if status.roots.is_empty() {
-        println!(
-            "{}",
-            pick(
-                "已注册根目录: (无)",
-                "Registered folders: (none)",
-                "Dossiers enregistrés : (aucun)",
-            )
-        );
+        println!("{}", tr_str("已注册根目录: (无)"));
     } else {
-        println!(
-            "{}",
-            pick(
-                "已注册根目录:",
-                "Registered folders:",
-                "Dossiers enregistrés :",
-            )
-        );
+        println!("{}", tr_str("已注册根目录:"));
         for r in &status.roots {
             let opts = status.root_options.get(r).copied().unwrap_or_default();
             println!(
@@ -1047,19 +844,16 @@ fn status() -> Result<()> {
             );
         }
     }
-    println!(
-        "{}",
-        pick("索引规则:", "Index rules:", "Règles d'indexation :",)
-    );
+    println!("{}", tr_str("索引规则:"));
     print_rules(&status.rules);
     Ok(())
 }
 
 fn flag_cn(enabled: bool) -> &'static str {
     if enabled {
-        pick("开", "on", "oui")
+        tr_str("开")
     } else {
-        pick("关", "off", "non")
+        tr_str("关")
     }
 }
 
@@ -1073,7 +867,7 @@ fn inspect_cmd(
 ) -> Result<()> {
     let idx = index_dir()?;
     let rules = load_rules(&idx);
-    let label = pick("体检目录", "Inspecting", "Inspection");
+    let label = tr_str("体检目录");
     let progress = Progress::start(label);
     let report = inspect_dir_with_progress(
         &dir,
@@ -1095,44 +889,30 @@ fn inspect_cmd(
         "{}",
         tr!(
             "干跑体检: {}  (用时 {} ms)",
-            "Dry run: {}  (took {} ms)",
-            "Estimation à blanc : {}  (en {} ms)",
             display_path(&report.target_dir.to_string_lossy()),
-            report.scan_ms,
+            report.scan_ms
         )
     );
     println!(
         "{}",
         tr!(
             "生效预演策略: .gitignore={}, 离线 OCR={}, 超限纯文本={}",
-            "Options used: .gitignore={}, offline OCR={}, oversized plain text={}",
-            "Options appliquées : .gitignore={}, OCR hors ligne={}, texte brut trop volumineux={}",
             flag_cn(report.effective_respect_gitignore),
             flag_cn(report.effective_ocr_enabled),
             if report.head_only_text_kb == 0 {
-                pick("直接跳过", "skipped", "ignoré").to_string()
+                tr_str("直接跳过").to_string()
             } else {
-                tr!(
-                    "仅索前 {} KB",
-                    "first {} KB only",
-                    "{} premiers Ko seulement",
-                    report.head_only_text_kb,
-                )
-            },
+                tr!("仅索前 {} KB", report.head_only_text_kb)
+            }
         )
     );
-    println!(
-        "{}",
-        pick("\n预计收录:", "\nWould be indexed:", "\nSerait indexé :",)
-    );
+    println!("{}", tr_str("\n预计收录:"));
     println!(
         "{}",
         tr!(
             "  纯文本/代码(全文): {} 个 ({})",
-            "  Plain text/code (full text): {} ({})",
-            "  Texte brut/code (texte complet) : {} ({})",
             report.text_files,
-            human_bytes(report.text_bytes),
+            human_bytes(report.text_bytes)
         )
     );
     if report.head_only_text_files > 0 {
@@ -1140,10 +920,8 @@ fn inspect_cmd(
             "{}",
             tr!(
                 "  超限纯文本(仅头部): {} 个 (原始 {})",
-                "  Oversized plain text (beginning only): {} (original {})",
-                "  Texte brut trop volumineux (début seulement) : {} (taille d'origine {})",
                 report.head_only_text_files,
-                human_bytes(report.head_only_text_bytes),
+                human_bytes(report.head_only_text_bytes)
             )
         );
     }
@@ -1151,94 +929,72 @@ fn inspect_cmd(
         "{}",
         tr!(
             "  文档(PDF/Office/ipynb): {} 个 ({})",
-            "  Documents (PDF/Office/ipynb): {} ({})",
-            "  Documents (PDF/Office/ipynb) : {} ({})",
             report.doc_files,
-            human_bytes(report.doc_bytes),
+            human_bytes(report.doc_bytes)
         )
     );
     println!(
         "{}",
         tr!(
             "  图片(待 OCR): {} 张 ({})",
-            "  Images (to OCR): {} ({})",
-            "  Images (à passer à l'OCR) : {} ({})",
             report.image_files,
-            human_bytes(report.image_bytes),
+            human_bytes(report.image_bytes)
         )
     );
     println!(
         "{}",
         tr!(
             "  视频/音频(名称和字幕): {} 个 ({})",
-            "  Videos/audio (names and subtitles): {} ({})",
-            "  Vidéos/audio (noms et sous-titres) : {} ({})",
             report.media_files,
-            human_bytes(report.media_bytes),
+            human_bytes(report.media_bytes)
         )
     );
     println!(
         "{}",
         tr!(
             "  粗估索引体积: ~{}  |  预估 OCR 耗时: ~{} s",
-            "  Estimated index size: ~{}  |  Estimated OCR time: ~{} s",
-            "  Taille estimée de l'index : ~{}  |  Durée estimée de l'OCR : ~{} s",
             human_bytes(report.estimated_index_bytes),
-            report.estimated_ocr_seconds,
+            report.estimated_ocr_seconds
         )
     );
 
-    println!(
-        "{}",
-        pick("\n自动过滤统计:", "\nFiltered out:", "\nÉléments filtrés :",)
-    );
+    println!("{}", tr_str("\n自动过滤统计:"));
     println!(
         "{}",
         tr!(
             "  排除目录: {} 个 | ignore 目录: {} 个 | ignore 文件: {} 个",
-            "  Excluded folders: {} | ignored folders: {} | ignored files: {}",
-            "  Dossiers exclus : {} | dossiers ignorés : {} | fichiers ignorés : {}",
             report.skipped_excluded_dirs,
             report.skipped_ignored_dirs,
-            report.skipped_ignored_files,
+            report.skipped_ignored_files
         )
     );
     println!(
         "{}",
         tr!(
             "  排除扩展名: {} 个 | 凭据防火墙: {} 个 | 云盘占位: {} 个 | 超限: {} 个 | 关 OCR 跳过图片: {} 张 | 其它非索引类型: {} 个",
-            "  Excluded extensions: {} | secrets firewall: {} | cloud placeholders: {} | too large: {} | images skipped (OCR off): {} | other unsupported types: {}",
-            "  Extensions exclues : {} | fichiers sensibles : {} | fichiers cloud non téléchargés : {} | trop volumineux : {} | images ignorées (OCR désactivé) : {} | autres types non pris en charge : {}",
             report.skipped_excluded_ext,
             report.skipped_secret,
             report.skipped_cloud,
             report.skipped_oversize,
             report.skipped_ocr_disabled,
-            report.skipped_unsupported,
+            report.skipped_unsupported
         )
     );
 
     if !report.top_dirs_by_files.is_empty() {
         println!(
             "{}",
-            tr!(
-                "\n文件最多子目录 (Top {}):",
-                "\nSubfolders with the most files (Top {}):",
-                "\nSous-dossiers contenant le plus de fichiers (Top {}) :",
-                report.top_dirs_by_files.len(),
-            )
+            tr!("\n文件最多子目录 (Top {}):", report.top_dirs_by_files.len())
         );
         for d in &report.top_dirs_by_files {
             println!(
                 "{}",
                 tr!(
                     "  {:>6} 文件 ({:>8}, {:>4} 图)  {}",
-                    "  {:>6} files ({:>8}, {:>4} images)  {}",
-                    "  {:>6} fichiers ({:>8}, {:>4} images)  {}",
                     d.files,
                     human_bytes(d.bytes),
                     d.images,
-                    display_path(&d.path.to_string_lossy()),
+                    display_path(&d.path.to_string_lossy())
                 )
             );
         }
@@ -1248,9 +1004,7 @@ fn inspect_cmd(
             "{}",
             tr!(
                 "\n图片最多子目录 (Top {}):",
-                "\nSubfolders with the most images (Top {}):",
-                "\nSous-dossiers contenant le plus d'images (Top {}) :",
-                report.top_dirs_by_images.len(),
+                report.top_dirs_by_images.len()
             )
         );
         for d in &report.top_dirs_by_images {
@@ -1258,11 +1012,9 @@ fn inspect_cmd(
                 "{}",
                 tr!(
                     "  {:>6} 图  ({:>6} 文件)  {}",
-                    "  {:>6} images  ({:>6} files)  {}",
-                    "  {:>6} images  ({:>6} fichiers)  {}",
                     d.images,
                     d.files,
-                    display_path(&d.path.to_string_lossy()),
+                    display_path(&d.path.to_string_lossy())
                 )
             );
         }
@@ -1270,12 +1022,7 @@ fn inspect_cmd(
     if !report.top_largest_files.is_empty() {
         println!(
             "{}",
-            tr!(
-                "\n最大可收录文件 (Top {}):",
-                "\nLargest indexable files (Top {}):",
-                "\nPlus gros fichiers indexables (Top {}) :",
-                report.top_largest_files.len(),
-            )
+            tr!("\n最大可收录文件 (Top {}):", report.top_largest_files.len())
         );
         for f in &report.top_largest_files {
             println!(
@@ -1292,25 +1039,15 @@ fn inspect_cmd(
             .iter()
             .map(|e| format!("{}({})", e.ext, e.files))
             .collect();
-        println!(
-            "{}",
-            tr!(
-                "\n主要扩展名分布: {}",
-                "\nMain extensions: {}",
-                "\nPrincipales extensions : {}",
-                summary.join(", "),
-            )
-        );
+        println!("{}", tr!("\n主要扩展名分布: {}", summary.join(", ")));
     }
     println!(
         "{}",
         tr!(
             "\n确认无误后可执行: dowse add \"{}\" --gitignore {} --ocr {}",
-            "\nIf this looks right, run: dowse add \"{}\" --gitignore {} --ocr {}",
-            "\nSi tout vous convient, lancez : dowse add \"{}\" --gitignore {} --ocr {}",
             display_path(&report.target_dir.to_string_lossy()),
             report.effective_respect_gitignore,
-            report.effective_ocr_enabled,
+            report.effective_ocr_enabled
         )
     );
     Ok(())
@@ -1319,11 +1056,7 @@ fn inspect_cmd(
 /// `dowse roots`：查看或设置各已注册根目录的 `.gitignore` / OCR 开关。
 /// 对账一个根目录，带进度显示。
 fn reconcile_root(root: &Path, updater: &mut IndexUpdater) -> Result<dowse::ReconcileStats> {
-    let progress = Progress::start(pick(
-        "检查索引",
-        "Checking the index",
-        "Vérification de l'index",
-    ));
+    let progress = Progress::start(tr_str("检查索引"));
     reconcile_with_progress(root, updater, |p| progress.on_index(p))
 }
 
@@ -1332,20 +1065,9 @@ fn roots_cmd(action: RootsAction) -> Result<()> {
     match action {
         RootsAction::List => {
             let status = index_status(&dir)
-                .context(pick(
-                    "读不到索引状态，先跑 `dowse index <目录>` 建一次索引；若是升级后索引版本不符，请跑 `dowse roots rebuild`",
-                    "Cannot read the index status. Run `dowse index <dir>` first to build an index, or `dowse roots rebuild` if the index version no longer matches after an upgrade",
-                    "Impossible de lire l'état de l'index. Lancez d'abord `dowse index <dossier>` pour créer un index, ou `dowse roots rebuild` si la version de l'index ne correspond plus après une mise à jour",
-                ))?;
+                .context(tr_str("读不到索引状态，先跑 `dowse index <目录>` 建一次索引；若是升级后索引版本不符，请跑 `dowse roots rebuild`"))?;
             if status.roots.is_empty() {
-                println!(
-                    "{}",
-                    pick(
-                        "已注册根目录: (无)",
-                        "Registered folders: (none)",
-                        "Dossiers enregistrés : (aucun)",
-                    )
-                );
+                println!("{}", tr_str("已注册根目录: (无)"));
                 return Ok(());
             }
             for r in &status.roots {
@@ -1365,32 +1087,16 @@ fn roots_cmd(action: RootsAction) -> Result<()> {
             reconcile: run_reconcile,
         } => {
             if gitignore.is_none() && ocr.is_none() && !run_reconcile {
-                anyhow::bail!(
-                    "{}",
-                    pick(
-                        "请至少传入 --gitignore <true|false>、--ocr <true|false> 或 --reconcile",
-                        "Pass at least one of --gitignore <true|false>, --ocr <true|false> or --reconcile",
-                        "Indiquez au moins --gitignore <true|false>, --ocr <true|false> ou --reconcile",
-                    )
-                );
+                anyhow::bail!(tr_str(
+                    "请至少传入 --gitignore <true|false>、--ocr <true|false> 或 --reconcile"
+                ));
             }
             let roots = registered_roots(&dir)
-                .context(pick(
-                    "读不到已注册的索引根，先跑 `dowse index <目录>` 建一次索引；若是升级后索引版本不符，请跑 `dowse roots rebuild`",
-                    "Cannot read the registered folders. Run `dowse index <dir>` first to build an index, or `dowse roots rebuild` if the index version no longer matches after an upgrade",
-                    "Impossible de lire les dossiers enregistrés. Lancez d'abord `dowse index <dossier>` pour créer un index, ou `dowse roots rebuild` si la version de l'index ne correspond plus après une mise à jour",
-                ))?;
+                .context(tr_str("读不到已注册的索引根，先跑 `dowse index <目录>` 建一次索引；若是升级后索引版本不符，请跑 `dowse roots rebuild`"))?;
             let matched = roots
                 .into_iter()
                 .find(|r| dowse::same_root_path(r, &target))
-                .with_context(|| {
-                    tr!(
-                        "目录 {} 不是已注册的索引根",
-                        "{} is not a registered folder",
-                        "{} n'est pas un dossier enregistré",
-                        target.display(),
-                    )
-                })?;
+                .with_context(|| tr!("目录 {} 不是已注册的索引根", target.display()))?;
 
             if gitignore.is_some() || ocr.is_some() {
                 let mut opts = root_options_for(&dir, &matched)?;
@@ -1409,11 +1115,9 @@ fn roots_cmd(action: RootsAction) -> Result<()> {
                 "{}",
                 tr!(
                     "已更新根目录策略: {}  [.gitignore={}, OCR={}]",
-                    "Folder options updated: {}  [.gitignore={}, OCR={}]",
-                    "Options du dossier mises à jour : {}  [.gitignore={}, OCR={}]",
                     display_path(&matched.to_string_lossy()),
                     flag_cn(updated.effective_respect_gitignore(&rules)),
-                    flag_cn(updated.effective_ocr_enabled()),
+                    flag_cn(updated.effective_ocr_enabled())
                 )
             );
             if run_reconcile {
@@ -1423,11 +1127,9 @@ fn roots_cmd(action: RootsAction) -> Result<()> {
                     "{}",
                     tr!(
                         "对账完成: 新增 {} / 更新 {} / 清理 {}",
-                        "Sync done: {} added / {} updated / {} removed",
-                        "Synchronisation terminée : {} ajoutés / {} mis à jour / {} retirés",
                         stats.added,
                         stats.modified,
-                        stats.removed,
+                        stats.removed
                     )
                 );
             } else if gitignore.is_some() || ocr.is_some() {
@@ -1435,53 +1137,33 @@ fn roots_cmd(action: RootsAction) -> Result<()> {
                     "{}",
                     tr!(
                         "提示: 可加 `--reconcile` 或重跑 `dowse add \"{}\"` 立刻同步存量文件。",
-                        "Tip: add `--reconcile`, or run `dowse add \"{}\"` again, to update existing files now.",
-                        "Conseil : ajoutez `--reconcile`, ou relancez `dowse add \"{}\"`, pour mettre à jour les fichiers existants tout de suite.",
-                        display_path(&matched.to_string_lossy()),
+                        display_path(&matched.to_string_lossy())
                     )
                 );
             }
         }
         RootsAction::Remove { dir: target } => {
             let roots = registered_roots(&dir)
-                .context(pick(
-                    "读不到已注册的索引根，先跑 `dowse index <目录>` 建一次索引；若是升级后索引版本不符，请跑 `dowse roots rebuild`",
-                    "Cannot read the registered folders. Run `dowse index <dir>` first to build an index, or `dowse roots rebuild` if the index version no longer matches after an upgrade",
-                    "Impossible de lire les dossiers enregistrés. Lancez d'abord `dowse index <dossier>` pour créer un index, ou `dowse roots rebuild` si la version de l'index ne correspond plus après une mise à jour",
-                ))?;
+                .context(tr_str("读不到已注册的索引根，先跑 `dowse index <目录>` 建一次索引；若是升级后索引版本不符，请跑 `dowse roots rebuild`"))?;
             let matched = roots
                 .into_iter()
                 .find(|r| dowse::same_root_path(r, &target))
-                .with_context(|| {
-                    tr!(
-                        "目录 {} 不是已注册的索引根",
-                        "{} is not a registered folder",
-                        "{} n'est pas un dossier enregistré",
-                        target.display(),
-                    )
-                })?;
+                .with_context(|| tr!("目录 {} 不是已注册的索引根", target.display()))?;
             let mut updater = open_cli_updater(&dir)?;
-            let progress = Progress::start(pick(
-                "移除目录",
-                "Removing the folder",
-                "Retrait du dossier",
-            ));
+            let progress = Progress::start(tr_str("移除目录"));
             let stats = remove_root(&dir, &matched, &mut updater)?;
             drop(progress);
             println!(
                 "{}",
                 tr!(
                     "已移除根目录: {}（清理文档 {} 篇）",
-                    "Folder removed: {} ({} documents deleted from the index)",
-                    "Dossier retiré : {} ({} documents supprimés de l'index)",
                     display_path(&matched.to_string_lossy()),
-                    stats.removed,
+                    stats.removed
                 )
             );
         }
         RootsAction::Rebuild => {
-            let progress =
-                Progress::start(pick("扫描文件", "Scanning files", "Recherche des fichiers"));
+            let progress = Progress::start(tr_str("扫描文件"));
             let result = rebuild_all_roots_with_progress(&dir, None, |p| progress.on_index(p))
                 .map_err(annotate_if_writer_lock_busy)?;
             drop(progress);
@@ -1490,9 +1172,7 @@ fn roots_cmd(action: RootsAction) -> Result<()> {
                     "{}",
                     tr!(
                         "警告: 目录当前离线，已保留注册但未收录: {}（恢复后运行 `dowse roots reconcile`）",
-                        "Warning: this folder is offline. It stays registered but was not indexed: {} (run `dowse roots reconcile` once it is back)",
-                        "Avertissement : ce dossier est hors ligne. Il reste enregistré mais n'a pas été indexé : {} (lancez `dowse roots reconcile` à son retour)",
-                        display_path(&root.to_string_lossy()),
+                        display_path(&root.to_string_lossy())
                     )
                 );
             }
@@ -1500,13 +1180,11 @@ fn roots_cmd(action: RootsAction) -> Result<()> {
                 "{}",
                 tr!(
                     "重建完成: {} 个根目录, 收录 {} 个文件, 跳过 {} 个（其中 {} 个因体积超限）, 用时 {:.1}s",
-                    "Rebuild done: {} folders, {} files indexed, {} skipped ({} over the size limit), in {:.1}s",
-                    "Reconstruction terminée : {} dossiers, {} fichiers indexés, {} ignorés (dont {} trop volumineux), en {:.1} s",
                     result.rebuilt_roots.len(),
                     result.stats.indexed,
                     result.stats.skipped,
                     result.stats.skipped_oversize,
-                    result.stats.seconds,
+                    result.stats.seconds
                 )
             );
             let any_ocr = result
@@ -1519,54 +1197,30 @@ fn roots_cmd(action: RootsAction) -> Result<()> {
         }
         RootsAction::Reconcile { dir: target } => {
             let roots = registered_roots(&dir)
-                .context(pick(
-                    "读不到已注册的索引根，先跑 `dowse index <目录>` 建一次索引；若是升级后索引版本不符，请跑 `dowse roots rebuild`",
-                    "Cannot read the registered folders. Run `dowse index <dir>` first to build an index, or `dowse roots rebuild` if the index version no longer matches after an upgrade",
-                    "Impossible de lire les dossiers enregistrés. Lancez d'abord `dowse index <dossier>` pour créer un index, ou `dowse roots rebuild` si la version de l'index ne correspond plus après une mise à jour",
-                ))?;
+                .context(tr_str("读不到已注册的索引根，先跑 `dowse index <目录>` 建一次索引；若是升级后索引版本不符，请跑 `dowse roots rebuild`"))?;
             let mut updater = open_cli_updater(&dir)?;
             if let Some(target) = target {
                 let matched = roots
                     .into_iter()
                     .find(|r| dowse::same_root_path(r, &target))
-                    .with_context(|| {
-                        tr!(
-                            "目录 {} 不是已注册的索引根",
-                            "{} is not a registered folder",
-                            "{} n'est pas un dossier enregistré",
-                            target.display(),
-                        )
-                    })?;
+                    .with_context(|| tr!("目录 {} 不是已注册的索引根", target.display()))?;
                 let stats = reconcile_root(&matched, &mut updater)?;
                 println!(
                     "{}",
                     tr!(
                         "对账完成: {}  [新增 {} / 更新 {} / 清理 {}]",
-                        "Sync done: {}  [{} added / {} updated / {} removed]",
-                        "Synchronisation terminée : {}  [{} ajoutés / {} mis à jour / {} retirés]",
                         display_path(&matched.to_string_lossy()),
                         stats.added,
                         stats.modified,
-                        stats.removed,
+                        stats.removed
                     )
                 );
             } else {
-                let progress = Progress::start(pick(
-                    "检查索引",
-                    "Checking the index",
-                    "Vérification de l'index",
-                ));
+                let progress = Progress::start(tr_str("检查索引"));
                 let orphans = reconcile_orphans(&roots, &mut updater);
                 drop(progress);
                 if let Err(err) = orphans {
-                    eprintln!(
-                        "{}",
-                        tr!(
-                            "警告: 孤儿文档清理失败: {err:#}",
-                            "Warning: failed to clean up orphaned documents: {err:#}",
-                            "Avertissement : échec du nettoyage des documents orphelins : {err:#}",
-                        )
-                    );
+                    eprintln!("{}", tr!("警告: 孤儿文档清理失败: {err:#}", err = err));
                 }
                 let mut total_added = 0usize;
                 let mut total_modified = 0usize;
@@ -1579,9 +1233,7 @@ fn roots_cmd(action: RootsAction) -> Result<()> {
                             "{}",
                             tr!(
                                 "警告: 跳过不存在的根目录 {}（可用 `dowse roots remove` 移除）",
-                                "Warning: skipping missing folder {} (remove it with `dowse roots remove`)",
-                                "Avertissement : dossier introuvable ignoré {} (à retirer avec `dowse roots remove`)",
-                                display_path(&root.to_string_lossy()),
+                                display_path(&root.to_string_lossy())
                             )
                         );
                         continue;
@@ -1596,12 +1248,10 @@ fn roots_cmd(action: RootsAction) -> Result<()> {
                                     "{}",
                                     tr!(
                                         "  {}  [新增 {} / 更新 {} / 清理 {}]",
-                                        "  {}  [{} added / {} updated / {} removed]",
-                                        "  {}  [{} ajoutés / {} mis à jour / {} retirés]",
                                         display_path(&root.to_string_lossy()),
                                         stats.added,
                                         stats.modified,
-                                        stats.removed,
+                                        stats.removed
                                     )
                                 );
                             }
@@ -1611,9 +1261,8 @@ fn roots_cmd(action: RootsAction) -> Result<()> {
                                 "{}",
                                 tr!(
                                     "警告: 对账 {} 失败: {err:#}",
-                                    "Warning: failed to sync {}: {err:#}",
-                                    "Avertissement : échec de la synchronisation de {} : {err:#}",
                                     display_path(&root.to_string_lossy()),
+                                    err = err
                                 )
                             );
                         }
@@ -1623,13 +1272,11 @@ fn roots_cmd(action: RootsAction) -> Result<()> {
                     "{}",
                     tr!(
                         "全量对账完成 ({} 个根目录，跳过缺失 {} 个): 合计 新增 {} / 更新 {} / 清理 {}",
-                        "Full sync done ({} folders, {} missing and skipped): {} added / {} updated / {} removed in total",
-                        "Synchronisation complète terminée ({} dossiers, {} introuvables et ignorés) : au total {} ajoutés / {} mis à jour / {} retirés",
                         roots.len(),
                         skipped_missing,
                         total_added,
                         total_modified,
-                        total_removed,
+                        total_removed
                     )
                 );
             }
@@ -1644,14 +1291,7 @@ fn rules_cmd(action: RulesAction) -> Result<()> {
     match action {
         RulesAction::Show => {
             let rules = load_rules(&dir);
-            println!(
-                "{}",
-                pick(
-                    "当前索引规则:",
-                    "Current index rules:",
-                    "Règles d'indexation actuelles :",
-                )
-            );
+            println!("{}", tr_str("当前索引规则:"));
             print_rules(&rules);
         }
         RulesAction::Set {
@@ -1702,72 +1342,42 @@ fn rules_cmd(action: RulesAction) -> Result<()> {
             // 让打印出来的就是最终落盘的样子（去空白/去点/小写/去重）。
             rules.normalize();
             save_rules(&dir, &rules)?;
-            println!(
-                "{}",
-                pick("规则已更新:", "Rules updated:", "Règles mises à jour :",)
-            );
+            println!("{}", tr_str("规则已更新:"));
             print_rules(&rules);
             println!(
                 "{}",
-                pick(
-                    "\n提示: 规则修改后需要重建索引（dowse index <目录>）才能完全生效——\
-                 已在索引里的文件不会被自动重新评估。",
-                    "\nNote: rebuild the index (dowse index <dir>, or dowse roots rebuild) for rule changes to take full effect. Files already in the index are not re-evaluated automatically.",
-                    "\nRemarque : reconstruisez l'index (dowse index <dossier>, ou dowse roots rebuild) pour que les nouvelles règles s'appliquent entièrement. Les fichiers déjà indexés ne sont pas réévalués automatiquement.",
+                tr_str(
+                    "\n提示: 规则修改后需要重建索引（dowse index <目录>）才能完全生效——已在索引里的文件不会被自动重新评估。"
                 )
             );
         }
-        RulesAction::Preset { action } => match action {
-            PresetAction::List => {
-                println!(
-                    "{}",
-                    pick(
-                        "内置规则预设:",
-                        "Built-in rule presets:",
-                        "Préréglages intégrés :",
-                    )
-                );
-                for p in builtin_presets() {
-                    println!("  {:<16} {}", p.name, p.description);
+        RulesAction::Preset { action } => {
+            match action {
+                PresetAction::List => {
+                    println!("{}", tr_str("内置规则预设:"));
+                    for p in builtin_presets() {
+                        println!("  {:<16} {}", p.name, p.description);
+                    }
+                    println!("{}", tr_str("\n查看详情: dowse rules preset show <名称>"));
+                    println!(
+                        "{}",
+                        tr_str("套用预设: dowse rules preset apply <名称> [--merge]")
+                    );
                 }
-                println!(
-                    "{}",
-                    pick(
-                        "\n查看详情: dowse rules preset show <名称>",
-                        "\nShow details: dowse rules preset show <name>",
-                        "\nVoir le détail : dowse rules preset show <nom>",
-                    )
-                );
-                println!(
-                    "{}",
-                    pick(
-                        "套用预设: dowse rules preset apply <名称> [--merge]",
-                        "Apply a preset: dowse rules preset apply <name> [--merge]",
-                        "Appliquer un préréglage : dowse rules preset apply <nom> [--merge]",
-                    )
-                );
-            }
-            PresetAction::Show { name } => {
-                let preset = find_builtin_preset(&name).with_context(|| {
-                    tr!(
-                        "未找到内置预设 \"{name}\"，运行 `dowse rules preset list` 查看可用名称",
-                        "No built-in preset named \"{name}\". Run `dowse rules preset list` to see the available names",
-                        "Aucun préréglage intégré nommé \"{name}\". Lancez `dowse rules preset list` pour voir les noms disponibles",
-                    )
+                PresetAction::Show { name } => {
+                    let preset = find_builtin_preset(&name).with_context(|| {
+                    tr!("未找到内置预设 \"{name}\"，运行 `dowse rules preset list` 查看可用名称", name = name)
                 })?;
-                println!("{}", serde_json::to_string_pretty(&preset)?);
-            }
-            PresetAction::Apply { name, merge } => {
-                let preset = find_builtin_preset(&name).with_context(|| {
-                    tr!(
-                        "未找到内置预设 \"{name}\"，运行 `dowse rules preset list` 查看可用名称",
-                        "No built-in preset named \"{name}\". Run `dowse rules preset list` to see the available names",
-                        "Aucun préréglage intégré nommé \"{name}\". Lancez `dowse rules preset list` pour voir les noms disponibles",
-                    )
+                    println!("{}", serde_json::to_string_pretty(&preset)?);
+                }
+                PresetAction::Apply { name, merge } => {
+                    let preset = find_builtin_preset(&name).with_context(|| {
+                    tr!("未找到内置预设 \"{name}\"，运行 `dowse rules preset list` 查看可用名称", name = name)
                 })?;
-                apply_loaded_preset(&dir, &preset, merge)?;
+                    apply_loaded_preset(&dir, &preset, merge)?;
+                }
             }
-        },
+        }
         RulesAction::Export {
             file,
             name,
@@ -1782,24 +1392,12 @@ fn rules_cmd(action: RulesAction) -> Result<()> {
             let preset = RulePreset {
                 name: name.unwrap_or(default_name),
                 description: description
-                    .unwrap_or_else(|| pick(
-                        "从本地 Dowse 索引规则导出的可分享预设",
-                        "Shareable preset exported from local Dowse index rules",
-                        "Préréglage à partager, exporté depuis les règles d'indexation locales de Dowse",
-                    ).to_string()),
+                    .unwrap_or_else(|| tr_str("从本地 Dowse 索引规则导出的可分享预设").to_string()),
                 rules,
                 default_root_options: None,
             };
             export_preset_to_file(&file, &preset)?;
-            println!(
-                "{}",
-                tr!(
-                    "已导出预设到: {}",
-                    "Preset exported to: {}",
-                    "Préréglage exporté vers : {}",
-                    file.display(),
-                )
-            );
+            println!("{}", tr!("已导出预设到: {}", file.display()));
         }
         RulesAction::Import { file, merge } => {
             let preset = load_preset_from_file(&file)?;
@@ -1823,15 +1421,13 @@ fn apply_loaded_preset(index_dir: &Path, preset: &RulePreset, merge: bool) -> Re
         "{}",
         tr!(
             "已{}预设 [{}]: {}",
-            "{} preset [{}]: {}",
-            "{} le préréglage [{}] : {}",
             if merge {
-                pick("合并", "Merged", "Fusion effectuée avec")
+                tr_str("合并")
             } else {
-                pick("套用", "Applied", "Règles remplacées par")
+                tr_str("套用")
             },
             preset.name,
-            preset.description,
+            preset.description
         )
     );
     print_rules(&final_rules);
@@ -1840,10 +1436,8 @@ fn apply_loaded_preset(index_dir: &Path, preset: &RulePreset, merge: bool) -> Re
             "{}",
             tr!(
                 "\n建议新增目录时搭配根策略: --gitignore {} --ocr {}",
-                "\nSuggested options when adding folders: --gitignore {} --ocr {}",
-                "\nOptions conseillées pour ajouter des dossiers : --gitignore {} --ocr {}",
                 root_opts.effective_respect_gitignore(&final_rules),
-                root_opts.effective_ocr_enabled(),
+                root_opts.effective_ocr_enabled()
             )
         );
     }
@@ -1854,123 +1448,60 @@ fn apply_loaded_preset(index_dir: &Path, preset: &RulePreset, merge: bool) -> Re
 fn print_rules(rules: &IndexRules) {
     let fmt_list = |items: &[String]| {
         if items.is_empty() {
-            pick("(无)", "(none)", "(aucun)").to_string()
+            tr_str("(无)").to_string()
         } else {
             items.join(", ")
         }
     };
+    println!("{}", tr!("  排除目录: {}", fmt_list(&rules.exclude_dirs)));
+    println!("{}", tr!("  排除扩展名: {}", fmt_list(&rules.exclude_exts)));
     println!(
         "{}",
-        tr!(
-            "  排除目录: {}",
-            "  Excluded folders: {}",
-            "  Dossiers exclus : {}",
-            fmt_list(&rules.exclude_dirs),
-        )
+        tr!("  全局忽略模式: {}", fmt_list(&rules.ignore_patterns))
     );
     println!(
         "{}",
-        tr!(
-            "  排除扩展名: {}",
-            "  Excluded extensions: {}",
-            "  Extensions exclues : {}",
-            fmt_list(&rules.exclude_exts),
-        )
+        tr!("  追加文本扩展名: {}", fmt_list(&rules.extra_text_exts))
     );
-    println!(
-        "{}",
-        tr!(
-            "  全局忽略模式: {}",
-            "  Global ignore patterns: {}",
-            "  Motifs ignorés partout : {}",
-            fmt_list(&rules.ignore_patterns),
-        )
-    );
-    println!(
-        "{}",
-        tr!(
-            "  追加文本扩展名: {}",
-            "  Extra text extensions: {}",
-            "  Extensions texte ajoutées : {}",
-            fmt_list(&rules.extra_text_exts),
-        )
-    );
-    println!(
-        "{}",
-        tr!(
-            "  单文件体积上限: {} MB",
-            "  Max file size: {} MB",
-            "  Taille maximale par fichier : {} Mo",
-            rules.max_file_mb,
-        )
-    );
+    println!("{}", tr!("  单文件体积上限: {} MB", rules.max_file_mb));
     match rules.max_text_file_mb {
-        Some(mb) => println!(
-            "{}",
-            tr!(
-                "  纯文本体积上限: {mb} MB",
-                "  Max plain text size: {mb} MB",
-                "  Taille maximale du texte brut : {mb} Mo",
-            )
-        ),
+        Some(mb) => println!("{}", tr!("  纯文本体积上限: {mb} MB", mb = mb)),
         None => println!(
             "{}",
             tr!(
                 "  纯文本体积上限: 跟随单文件上限 ({} MB)",
-                "  Max plain text size: same as max file size ({} MB)",
-                "  Taille maximale du texte brut : comme la taille par fichier ({} Mo)",
-                rules.max_file_mb,
+                rules.max_file_mb
             )
         ),
     }
     if rules.head_only_text_kb == 0 {
-        println!(
-            "{}",
-            pick(
-                "  超限纯文本处理: 直接跳过",
-                "  Oversized plain text: skipped",
-                "  Texte brut trop volumineux : ignoré",
-            )
-        );
+        println!("{}", tr_str("  超限纯文本处理: 直接跳过"));
     } else {
         println!(
             "{}",
-            tr!(
-                "  超限纯文本处理: 仅索引前 {} KB",
-                "  Oversized plain text: only the first {} KB are indexed",
-                "  Texte brut trop volumineux : seuls les {} premiers Ko sont indexés",
-                rules.head_only_text_kb,
-            )
+            tr!("  超限纯文本处理: 仅索引前 {} KB", rules.head_only_text_kb)
         );
     }
     println!(
         "{}",
         tr!(
             "  跳过云盘未下载文件: {}",
-            "  Skip cloud files not downloaded: {}",
-            "  Ignorer les fichiers cloud non téléchargés : {}",
             if rules.skip_cloud_placeholders {
-                pick("开启", "on", "oui")
+                tr_str("开启")
             } else {
-                pick("关闭", "off", "non")
-            },
+                tr_str("关闭")
+            }
         )
     );
     println!(
         "{}",
         tr!(
             "  尊重 .gitignore / .dowseignore: {}",
-            "  Honor .gitignore / .dowseignore: {}",
-            "  Respecter .gitignore / .dowseignore : {}",
             if rules.respect_gitignore {
-                pick("开启", "on", "oui")
+                tr_str("开启")
             } else {
-                pick(
-                    "仅 .dowseignore",
-                    ".dowseignore only",
-                    ".dowseignore seulement",
-                )
-            },
+                tr_str("仅 .dowseignore")
+            }
         )
     );
 }
@@ -1997,13 +1528,13 @@ fn human_bytes(n: u64) -> String {
 fn human_ago(d: std::time::Duration) -> String {
     let s = d.as_secs();
     if s < 60 {
-        tr!("{s} 秒前", "{s} seconds ago", "il y a {s} secondes",)
+        tr!("{s} 秒前", s = s)
     } else if s < 3600 {
-        tr!("{} 分钟前", "{} minutes ago", "il y a {} minutes", s / 60,)
+        tr!("{} 分钟前", s / 60)
     } else if s < 86400 {
-        tr!("{} 小时前", "{} hours ago", "il y a {} heures", s / 3600,)
+        tr!("{} 小时前", s / 3600)
     } else {
-        tr!("{} 天前", "{} days ago", "il y a {} jours", s / 86400,)
+        tr!("{} 天前", s / 86400)
     }
 }
 
@@ -2016,50 +1547,27 @@ fn watch(dir: Option<PathBuf>) -> Result<()> {
     // 监听哪些根：显式给了目录就用它（未隔离全局索引时必须已是注册根），否则用索引里注册的根。
     let roots: Vec<PathBuf> = match dir {
         Some(d) => {
-            let canon = d.canonicalize().context(pick(
-                "目标目录不存在",
-                "Target directory does not exist",
-                "Le dossier cible n'existe pas",
-            ))?;
+            let canon = d.canonicalize().context(tr_str("目标目录不存在"))?;
             validate_global_watch_target(effective_override, &index, &canon)?;
             vec![canon]
         }
         None => {
             let roots = registered_roots(&index)
-                .context(pick(
-                    "读不到已注册的索引根，先跑 `dowse index <目录>` 建一次索引；若是升级后索引版本不符，请跑 `dowse roots rebuild`",
-                    "Cannot read the registered folders. Run `dowse index <dir>` first to build an index, or `dowse roots rebuild` if the index version no longer matches after an upgrade",
-                    "Impossible de lire les dossiers enregistrés. Lancez d'abord `dowse index <dossier>` pour créer un index, ou `dowse roots rebuild` si la version de l'index ne correspond plus après une mise à jour",
-                ))?;
+                .context(tr_str("读不到已注册的索引根，先跑 `dowse index <目录>` 建一次索引；若是升级后索引版本不符，请跑 `dowse roots rebuild`"))?;
             if roots.is_empty() {
-                anyhow::bail!(
-                    "{}",
-                    pick(
-                        "索引里没有已注册的根目录，先跑 `dowse index <目录>`",
-                        "The index has no registered folders. Run `dowse index <dir>` first",
-                        "L'index ne contient aucun dossier enregistré. Lancez d'abord `dowse index <dossier>`",
-                    )
-                );
+                anyhow::bail!(tr_str(
+                    "索引里没有已注册的根目录，先跑 `dowse index <目录>`"
+                ));
             }
             roots
         }
     };
 
-    println!(
-        "{}",
-        pick("监听目录：", "Watching:", "Dossiers surveillés :",)
-    );
+    println!("{}", tr_str("监听目录："));
     for r in &roots {
         println!("  {}", r.display());
     }
-    println!(
-        "{}",
-        pick(
-            "按 Ctrl+C 退出。\n",
-            "Press Ctrl+C to quit.\n",
-            "Appuyez sur Ctrl+C pour quitter.\n",
-        )
-    );
+    println!("{}", tr_str("按 Ctrl+C 退出。\n"));
 
     let updater = Arc::new(Mutex::new(open_cli_updater(&index)?));
     let stop = Arc::new(AtomicBool::new(false));
@@ -2068,21 +1576,10 @@ fn watch(dir: Option<PathBuf>) -> Result<()> {
     {
         let stop = stop.clone();
         ctrlc::set_handler(move || {
-            eprintln!(
-                "{}",
-                pick(
-                    "\n收到 Ctrl+C，正在停止监听…",
-                    "\nCtrl+C received, stopping…",
-                    "\nCtrl+C reçu, arrêt en cours…",
-                )
-            );
+            eprintln!("{}", tr_str("\n收到 Ctrl+C，正在停止监听…"));
             stop.store(true, Ordering::Relaxed);
         })
-        .context(pick(
-            "安装 Ctrl+C 处理器失败",
-            "Failed to install the Ctrl+C handler",
-            "Échec de l'installation du gestionnaire Ctrl+C",
-        ))?;
+        .context(tr_str("安装 Ctrl+C 处理器失败"))?;
     }
 
     // OCR 是独立的后台低优先级管线，跟文本监听并行跑，互不阻塞；没有可用语言包
@@ -2091,19 +1588,12 @@ fn watch(dir: Option<PathBuf>) -> Result<()> {
         OcrPipeline::start(updater.clone(), index.clone(), DEFAULT_WORKERS, |pending| {
             println!(
                 "{}",
-                tr!(
-                    "OCR 队列剩余 {pending} 张待识别",
-                    "OCR queue: {pending} images left",
-                    "File OCR : {pending} images restantes",
-                )
+                tr!("OCR 队列剩余 {pending} 张待识别", pending = pending)
             );
         });
 
     watch_roots_auto(&index, &roots, updater, stop, |progress| match progress {
-        WatchProgress::Received(ev) => println!(
-            "{}",
-            tr!("  事件  {ev:?}", "  event  {ev:?}", "  événement  {ev:?}",)
-        ),
+        WatchProgress::Received(ev) => println!("{}", tr!("  事件  {ev:?}", ev = ev)),
         WatchProgress::Committed {
             batch_size,
             outcome,
@@ -2111,21 +1601,16 @@ fn watch(dir: Option<PathBuf>) -> Result<()> {
             "{}",
             tr!(
                 "提交一批：{batch_size} 项 → 收录 {} / 删除 {} / 跳过 {}",
-                "Batch committed: {batch_size} changes → {} indexed / {} removed / {} skipped",
-                "Lot enregistré : {batch_size} changements → {} indexés / {} retirés / {} ignorés",
                 outcome.upserted,
                 outcome.removed,
                 outcome.skipped,
+                batch_size = batch_size
             )
         ),
         WatchProgress::CommitFailed(err) => {
             eprintln!(
                 "{}",
-                tr!(
-                    "提交失败（已退回队列，下个窗口重试）：{err}",
-                    "Commit failed (requeued, will retry shortly): {err}",
-                    "Échec de l'enregistrement (remis en file, nouvel essai sous peu) : {err}",
-                )
+                tr!("提交失败（已退回队列，下个窗口重试）：{err}", err = err)
             )
         }
     })?;
@@ -2134,10 +1619,7 @@ fn watch(dir: Option<PathBuf>) -> Result<()> {
         pipeline.stop();
     }
 
-    println!(
-        "{}",
-        pick("监听已停止。", "Stopped watching.", "Surveillance arrêtée.",)
-    );
+    println!("{}", tr_str("监听已停止。"));
     Ok(())
 }
 
