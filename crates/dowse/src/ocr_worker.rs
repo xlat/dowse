@@ -233,10 +233,8 @@ impl OcrPipeline {
         if !ocr::is_available() {
             crate::diag::log_info(
                 "ocr",
-                crate::i18n::pick(
+                crate::i18n::tr_str(
                     "未检测到可用的 OCR 语言包，OCR 管线已停用（截图/图片文字不会被索引）",
-                    "No OCR language pack found, OCR is disabled (text in screenshots and images will not be indexed)",
-                    "Aucun module linguistique OCR trouvé, OCR désactivé (le texte des captures et des images ne sera pas indexé)",
                 ),
             );
             return None;
@@ -312,12 +310,10 @@ impl OcrPipeline {
         } else {
             crate::diag::log_warn(
                 "ocr",
-                crate::tr!(
+                tr!(
                     "OCR 管线停止等待满 {:?} 仍有 {} 个 worker 未退出，关闭提交闸门并安全分离线程",
-                    "After waiting {:?} for OCR to stop, {} workers are still running. Blocking their commits and detaching them",
-                    "Après {:?} d'attente de l'arrêt de l'OCR, {} tâches tournent encore. Leurs écritures sont bloquées et elles sont détachées",
                     STOP_GRACE_TIMEOUT,
-                    self.lifecycle.active(),
+                    self.lifecycle.active()
                 ),
             );
         }
@@ -342,14 +338,7 @@ impl OcrPipeline {
                     &self.on_progress,
                 );
             } else if let Err(err) = self.queue.save() {
-                crate::diag::log_warn(
-                    "ocr",
-                    crate::tr!(
-                        "OCR 管线停止时队列落盘失败: {err:#}",
-                        "Failed to save the queue while stopping OCR: {err:#}",
-                        "Échec de la sauvegarde de la file à l'arrêt de l'OCR : {err:#}",
-                    ),
-                );
+                crate::diag::log_warn("ocr", tr!("OCR 管线停止时队列落盘失败: {err:#}", err = err));
             }
         }
     }
@@ -395,14 +384,7 @@ fn maybe_flush_shared(
     if let Some(mut to_commit) = items {
         flush_batch(&mut to_commit, queue, updater, counters, on_progress);
     } else if dirty_only && let Err(err) = queue.save() {
-        crate::diag::log_warn(
-            "ocr",
-            crate::tr!(
-                "OCR 队列进度落盘失败: {err:#}",
-                "Failed to save the OCR queue progress: {err:#}",
-                "Échec de la sauvegarde de l'avancement de l'OCR : {err:#}",
-            ),
-        );
+        crate::diag::log_warn("ocr", tr!("OCR 队列进度落盘失败: {err:#}", err = err));
     }
 }
 
@@ -436,10 +418,9 @@ fn worker_loop(
         Err(err) => {
             crate::diag::log_error(
                 "ocr",
-                crate::tr!(
+                tr!(
                     "OCR worker 创建引擎失败，该 worker 退出: {err:#}",
-                    "An OCR worker could not create its engine and is stopping: {err:#}",
-                    "Une tâche OCR n'a pas pu créer son moteur et s'arrête : {err:#}",
+                    err = err
                 ),
             );
             return;
@@ -470,11 +451,9 @@ fn worker_loop(
             PopOutcome::Quarantined { path } => {
                 crate::diag::log_warn(
                     "ocr",
-                    crate::tr!(
+                    tr!(
                         "文件此前连续在 OCR 途中引发非正常中断，已自动隔离标记失败: {}",
-                        "This file repeatedly crashed OCR and was marked as failed: {}",
-                        "Ce fichier a fait planter l'OCR à répétition et a été marqué en échec : {}",
-                        crate::display_path(&path.to_string_lossy()),
+                        crate::display_path(&path.to_string_lossy())
                     ),
                 );
                 counters.failed.fetch_add(1, Ordering::Relaxed);
@@ -505,11 +484,9 @@ fn worker_loop(
                 if crate::cloud::should_skip_path(&path, &crate::rules::active_rules()) {
                     crate::diag::log_info(
                         "ocr",
-                        crate::tr!(
+                        tr!(
                             "跳过云端占位图片（未下载到本地，不触发自动下载）: {}",
-                            "Skipping a cloud image that is not downloaded (no download is triggered): {}",
-                            "Image cloud non téléchargée ignorée (aucun téléchargement n'est déclenché) : {}",
-                            crate::display_path(&path.to_string_lossy()),
+                            crate::display_path(&path.to_string_lossy())
                         ),
                     );
                     queue.discard_in_flight(&path, mtime, size);
@@ -554,11 +531,10 @@ fn worker_loop(
                         Ok(Err(err)) => {
                             crate::diag::log_warn(
                                 "ocr",
-                                crate::tr!(
+                                tr!(
                                     "OCR 识别出错，记为失败（本次跳过，重建时可重试）{}: {err:#}",
-                                    "OCR error, marked as failed (skipped for now, retried on rebuild) {}: {err:#}",
-                                    "Erreur OCR, marqué en échec (ignoré pour l'instant, nouvel essai à la reconstruction) {} : {err:#}",
                                     crate::display_path(&path.to_string_lossy()),
+                                    err = err
                                 ),
                             );
                             queue.mark_failed(path, mtime, size);
@@ -573,11 +549,10 @@ fn worker_loop(
                             let msg = panic_payload_message(panic_payload);
                             crate::diag::log_warn(
                                 "ocr",
-                                crate::tr!(
+                                tr!(
                                     "OCR worker 捕获单文件识别 panic，已隔离标记失败 {}: {msg}",
-                                    "OCR crashed on a file, marked as failed {}: {msg}",
-                                    "L'OCR a planté sur un fichier, marqué en échec {} : {msg}",
                                     crate::display_path(&path.to_string_lossy()),
+                                    msg = msg
                                 ),
                             );
                             queue.mark_failed(path, mtime, size);
@@ -691,11 +666,10 @@ fn flush_batch(
         Err(err) => {
             crate::diag::log_warn(
                 "ocr",
-                crate::tr!(
+                tr!(
                     "OCR 批量结果写入索引失败，{} 张退回队列下次重试: {err:#}",
-                    "Failed to write OCR results to the index, {} images were requeued: {err:#}",
-                    "Échec de l'écriture des résultats OCR dans l'index, {} images remises en file : {err:#}",
                     items.len(),
+                    err = err
                 ),
             );
             for (path, mtime, size, _content) in items {
@@ -705,14 +679,7 @@ fn flush_batch(
     }
 
     if let Err(err) = queue.save() {
-        crate::diag::log_warn(
-            "ocr",
-            crate::tr!(
-                "OCR 队列进度落盘失败: {err:#}",
-                "Failed to save the OCR queue progress: {err:#}",
-                "Échec de la sauvegarde de l'avancement de l'OCR : {err:#}",
-            ),
-        );
+        crate::diag::log_warn("ocr", tr!("OCR 队列进度落盘失败: {err:#}", err = err));
     }
 
     on_progress(queue.pending_len());
