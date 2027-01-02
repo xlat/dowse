@@ -26,6 +26,10 @@ use crate::fold::{cluster_len, is_combining_accent, is_word_char, push_folded, p
 /// Tantivy 的正则自动机，不让超长 URL/哈希制造二次方级别的索引膨胀。
 pub(crate) const AUTOCOMPLETE_MAX_PREFIX_CHARS: usize = 64;
 
+/// 正文前缀的上限。更长的前缀只匹配少数词项，查询侧改用 `content` 词典上的正则自动机，
+/// 不必为每个长词多存几十个前缀。
+pub(crate) const CONTENT_MAX_PREFIX_CHARS: usize = 8;
+
 /// autocomplete 使用的 CJK script 判定，对齐 Lucene CJKBigramFilter 覆盖的
 /// Han / Hiragana / Katakana / Hangul，而不是手写几个迟早漏掉的码点区间。
 pub(crate) fn is_cjk(ch: char) -> bool {
@@ -360,12 +364,28 @@ impl TokenStream for CjkCharTokenStream<'_> {
 /// autocomplete 的非 CJK edge-ngram 分词器。每个连续字母数字词在同一 position
 /// 发出从 1 到 64 字符的前缀，等价于成熟搜索引擎的索引期 edge-ngram；CJK 由上面
 /// 的逐字位置字段单独负责。带变音符号的词先发原写法的前缀，再补发归一写法中不同的前缀。
-#[derive(Clone, Default)]
-pub(crate) struct AutocompletePrefixTokenizer;
+#[derive(Clone)]
+pub(crate) struct AutocompletePrefixTokenizer {
+    max_chars: usize,
+}
 
 impl AutocompletePrefixTokenizer {
+    /// 正文用：只到 [`CONTENT_MAX_PREFIX_CHARS`]。
+    pub(crate) fn for_content() -> Self {
+        Self {
+            max_chars: CONTENT_MAX_PREFIX_CHARS,
+        }
+    }
+
+    /// 文件名用：长前缀也要能直接命中（拼音只存在于前缀字段里）。
+    pub(crate) fn for_names() -> Self {
+        Self {
+            max_chars: AUTOCOMPLETE_MAX_PREFIX_CHARS,
+        }
+    }
+
     fn collect_non_cjk_prefixes(text: &str, tokens: &mut Vec<Token>) -> usize {
-        let mut tokenizer = AutocompletePrefixTokenizer;
+        let mut tokenizer = AutocompletePrefixTokenizer::for_names();
         let mut stream = tokenizer.token_stream(text);
         let mut next_pos = 0usize;
         while stream.advance() {
@@ -381,6 +401,7 @@ impl AutocompletePrefixTokenizer {
 /// 将 20 MB 日志/CSV/HTML 的 `Vec<Token>` 内存峰值（1–2+ GiB）压降至 O(1)。
 pub(crate) struct AutocompletePrefixTokenStream<'a> {
     text: &'a str,
+    max_chars: usize,
     scan_offset: usize,
     word_start: usize,
     word_end: usize,
@@ -462,7 +483,7 @@ impl TokenStream for AutocompletePrefixTokenStream<'_> {
             if !self.in_word && !self.find_next_word() {
                 return false;
             }
-            if self.word_char_idx >= AUTOCOMPLETE_MAX_PREFIX_CHARS {
+            if self.word_char_idx >= self.max_chars {
                 self.finish_pass();
                 continue;
             }
@@ -510,6 +531,7 @@ impl Tokenizer for AutocompletePrefixTokenizer {
     fn token_stream<'a>(&'a mut self, text: &'a str) -> AutocompletePrefixTokenStream<'a> {
         AutocompletePrefixTokenStream {
             text,
+            max_chars: self.max_chars,
             scan_offset: 0,
             word_start: 0,
             word_end: 0,
@@ -775,7 +797,7 @@ mod tests {
     #[test]
     fn autocomplete_prefixes_are_monotonic_across_accents_and_ligatures() {
         let text = "cœ e\u{301}t";
-        let mut tokenizer = AutocompletePrefixTokenizer;
+        let mut tokenizer = AutocompletePrefixTokenizer::for_names();
         let mut stream = tokenizer.token_stream(text);
         let mut tokens = Vec::new();
         while stream.advance() {
@@ -799,7 +821,7 @@ mod tests {
 
     #[test]
     fn autocomplete_prefix_tokenizer_ignores_cjk_and_normalizes_words() {
-        let mut tokenizer = AutocompletePrefixTokenizer;
+        let mut tokenizer = AutocompletePrefixTokenizer::for_names();
         let mut stream = tokenizer.token_stream("北极 NorthStar-2026 搜索");
         let mut tokens = Vec::new();
         while stream.advance() {
@@ -878,7 +900,7 @@ mod tests {
         let text = unit.repeat(reps);
         assert!(text.len() > 2 * 1024 * 1024);
 
-        let mut auto = AutocompletePrefixTokenizer;
+        let mut auto = AutocompletePrefixTokenizer::for_names();
         let mut auto_stream = auto.token_stream(&text);
         let mut auto_count = 0usize;
         let mut last_auto_pos = 0usize;

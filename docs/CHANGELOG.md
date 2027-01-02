@@ -13,6 +13,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Subtitles inside videos**: Text subtitles embedded in `mkv`, `webm`, `mp4`, `m4v` and `mov` files (SubRip, ASS/SSA, WebVTT, `mov_text`; every language in the file) can now be searched. This is off by default and set per folder: use the **Media** button in the app's folder list, or `dowse roots set <dir> --media-text true --reconcile`. ffmpeg is not needed. Some MKV files have no subtitle index and must be scanned, which can be slow on a hard disk drive; dowse stops after 30 seconds per file and keeps what it has read. Image-based subtitles (PGS, VobSub) and separate subtitle files are not read.
 - **MP3 tags**: The same **Media** option also makes the title, artists, album, composer, lyricist, genre and lyrics stored in `mp3` files searchable. Only the tag is read, not the audio or the cover.
 
+### Changed
+
+- **Smaller index**: New indexes take about a quarter less disk space (1,027 MB instead of 1,367 MB for 125,000 files). Indexing is as fast as before, and searches take at most a few milliseconds longer. File contents are compressed with zstd, and only the first 8 letters of each word are stored for search-as-you-type; longer beginnings are looked up in the word list, so the same files are found. No rebuild is needed: current indexes keep working as they are. To shrink yours, choose **Rebuild all folders** in the app or run `dowse roots rebuild`; recognized images are kept. Earlier versions of dowse cannot open a rebuilt index and ask you to rebuild it.
+
 ### Fixed
 
 - **Faster OCR of small images**: dowse notes which images are being recognized, so that one that crashes it is not retried forever. It waited for the disk each time that note changed, twice per image, while the other OCR threads waited too. It no longer waits: the note still survives a crash of dowse, but may be lost in a power cut. Recognizing 1,500 icons took 8.4 seconds instead of 16.

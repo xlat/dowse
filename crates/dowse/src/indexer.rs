@@ -1152,7 +1152,15 @@ fn rebuild_index_attempt(
         .with_context(|| tr!("创建暂存索引目录失败: {}", staging_dir.display()))?;
 
     let (schema, fields) = build_schema();
-    let index = Index::create_in_dir(staging_dir, schema)
+    // 原文按 zstd 压缩存放，比默认的 lz4 小约三分之一。设置记在索引自己的 meta.json 里，
+    // 已有的 lz4 索引照常读写。
+    let index = Index::builder()
+        .schema(schema)
+        .settings(tantivy::IndexSettings {
+            docstore_compression: tantivy::store::Compressor::Zstd(Default::default()),
+            ..Default::default()
+        })
+        .create_in_dir(staging_dir)
         .with_context(|| tr!("初始化暂存索引失败: {}", staging_dir.display()))?;
     register_tokenizers(&index);
 
@@ -1699,7 +1707,7 @@ mod tests {
         // 升级场景：旧 schema 版本 + 外接盘未插
         let meta_path = storage.path().join("index-meta.json");
         let mut raw: serde_json::Value = serde_json::from_slice(&std::fs::read(&meta_path)?)?;
-        raw["schema_version"] = serde_json::json!(SCHEMA_VERSION - 1);
+        raw["schema_version"] = serde_json::json!(crate::meta::OLDEST_SCHEMA_VERSION - 1);
         std::fs::write(&meta_path, serde_json::to_vec(&raw)?)?;
         let unplugged = docs.path().join("unplugged");
         std::fs::rename(&usb, &unplugged)?;

@@ -242,10 +242,15 @@ fn word_prefix_on_raw_field(word_field: Field, text: &str) -> Result<Box<dyn Que
     )?))
 }
 
-/// 常见前缀直接查索引期 edge-ngram 的精确 term；超过索引上限的极端长词改走
+/// 常见前缀直接查索引期 edge-ngram 的精确 term；超过该字段索引上限 `max_chars` 的长词改走
 /// Tantivy 的正则自动机。后者没有“最多展开 N 个词项”的截断，因此仍保持集合单调。
-fn word_prefix_query(prefix_field: Field, word_field: Field, text: &str) -> Result<Box<dyn Query>> {
-    if text.chars().count() <= crate::tokenizer::AUTOCOMPLETE_MAX_PREFIX_CHARS {
+fn word_prefix_query(
+    prefix_field: Field,
+    word_field: Field,
+    max_chars: usize,
+    text: &str,
+) -> Result<Box<dyn Query>> {
+    if text.chars().count() <= max_chars {
         return Ok(term_query(prefix_field, text));
     }
     word_prefix_on_raw_field(word_field, text)
@@ -1270,6 +1275,7 @@ impl Searcher {
                                 word_prefix_query(
                                     self.fields.name_prefixes,
                                     self.fields.name,
+                                    crate::tokenizer::AUTOCOMPLETE_MAX_PREFIX_CHARS,
                                     word,
                                 )?,
                             ),
@@ -1288,6 +1294,7 @@ impl Searcher {
                                 word_prefix_query(
                                     self.fields.content_prefixes,
                                     self.fields.content,
+                                    crate::tokenizer::CONTENT_MAX_PREFIX_CHARS,
                                     word,
                                 )?,
                                 prefix_weight,
@@ -1300,7 +1307,12 @@ impl Searcher {
                 let snippet = any_spelling(word, |word| {
                     Ok(either(
                         term_query(self.fields.content, word),
-                        word_prefix_query(self.fields.content_prefixes, self.fields.content, word)?,
+                        word_prefix_query(
+                            self.fields.content_prefixes,
+                            self.fields.content,
+                            crate::tokenizer::CONTENT_MAX_PREFIX_CHARS,
+                            word,
+                        )?,
                     ))
                 })?;
                 Ok((recall, snippet))
@@ -3838,7 +3850,7 @@ mod tests {
                 .filter(LowerCaser)
                 .build(),
         );
-        for name in ["autocomplete_prefix", "name_autocomplete_prefix"] {
+        for name in ["content_prefix", "name_autocomplete_prefix"] {
             index.tokenizers().register(
                 name,
                 TextAnalyzer::builder(NgramTokenizer::prefix_only(1, 64)?)
@@ -4383,6 +4395,24 @@ mod tests {
             "文档分组应该命中 .md 和 .txt 两篇: {:?}",
             doc_hits.iter().map(|h| &h.path).collect::<Vec<_>>()
         );
+        Ok(())
+    }
+
+    /// 正文前缀字段只存到 8 个字符：更长的前缀改查词典，命中的文件不能变。
+    #[test]
+    fn long_content_prefixes_still_match() -> Result<()> {
+        let index_dir = tempfile::tempdir()?;
+        let target_dir = tempfile::Builder::new().prefix("dowse-test-").tempdir()?;
+        std::fs::write(target_dir.path().join("a.md"), "réindexations complètes")?;
+        crate::rebuild_index(index_dir.path(), target_dir.path())?;
+        let searcher = Searcher::open(index_dir.path())?;
+        for word in ["réindexations", "reindexations"] {
+            for (end, ch) in word.char_indices() {
+                let prefix = &word[..end + ch.len_utf8()];
+                assert_eq!(searcher.search(prefix, 10)?.len(), 1, "{prefix}");
+            }
+        }
+        assert!(searcher.search("reindexationsx", 10)?.is_empty());
         Ok(())
     }
 
@@ -5076,12 +5106,14 @@ mod tests {
     }
 
     #[test]
-    fn legacy_v6_index_with_autocomplete_prefix_on_name_opens_seamlessly() -> Result<()> {
+    fn v6_index_stays_v6_until_it_is_rebuilt() -> Result<()> {
         use tantivy::schema::{
             FAST, IndexRecordOption, STORED, STRING, Schema, TextFieldIndexing, TextOptions,
         };
 
         let index_dir = tempfile::tempdir()?;
+        let docs = tempfile::Builder::new().prefix("dowse-test-").tempdir()?;
+        let root = docs.path().canonicalize()?;
         let mut builder = Schema::builder();
         let jieba_indexing = TextFieldIndexing::default()
             .set_tokenizer("jieba")
@@ -5140,8 +5172,8 @@ mod tests {
         crate::meta::save_meta(
             index_dir.path(),
             &crate::meta::IndexMeta {
-                schema_version: crate::meta::SCHEMA_VERSION,
-                roots: vec![std::path::PathBuf::from(r"D:\notes")],
+                schema_version: 6,
+                roots: vec![std::path::PathBuf::from(r"D:\notes"), root.clone()],
                 usn_cursors: std::collections::HashMap::new(),
                 active_generation: None,
                 root_options: std::collections::HashMap::new(),
@@ -5154,6 +5186,40 @@ mod tests {
         let hits = searcher.search("north", 10)?;
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].path, r"D:\notes\northstar.md");
+        drop(searcher);
+
+        // 往 v6 索引里追加文件仍写长前缀：旧程序只靠它们找 9 个字符以上的词头。
+        let path = root.join("long.md");
+        std::fs::write(&path, "internationalization")?;
+        let mut updater = crate::IndexUpdater::open(index_dir.path())?;
+        updater.apply(&[crate::events::PendingChange {
+            path,
+            op: crate::events::PendingOp::Upsert,
+        }])?;
+        drop(updater);
+        let long_prefixes = |searcher: &Searcher| -> Result<u64> {
+            let field = searcher.fields.content_prefixes;
+            let term = Term::from_field_text(field, "internationaliz");
+            Ok(searcher.reader.searcher().doc_freq(&term)?)
+        };
+        let compression = || -> Result<String> {
+            let dir = crate::meta::active_tantivy_dir(index_dir.path())?;
+            let settings = Index::open_in_dir(dir)?.settings().clone();
+            Ok(serde_json::to_string(&settings.docstore_compression)?)
+        };
+        let version = || crate::meta::load_meta(index_dir.path()).map(|m| m.schema_version);
+        let searcher = Searcher::open(index_dir.path())?;
+        assert_eq!(searcher.search("internationaliz", 10)?.len(), 1);
+        assert_eq!(long_prefixes(&searcher)?, 1);
+        assert_eq!((version()?, compression()?.as_str()), (6, "\"lz4\""));
+        drop(searcher);
+
+        // 重建后才换成 v7，搜索结果不变。
+        crate::rebuild_index(index_dir.path(), &root)?;
+        let searcher = Searcher::open(index_dir.path())?;
+        assert_eq!(searcher.search("internationaliz", 10)?.len(), 1);
+        assert_eq!(long_prefixes(&searcher)?, 0);
+        assert_eq!((version()?, compression()?.as_str()), (7, "\"zstd\""));
         Ok(())
     }
 

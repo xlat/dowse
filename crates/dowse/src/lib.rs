@@ -256,11 +256,11 @@ pub(crate) fn build_schema() -> (Schema, Fields) {
         .set_index_option(IndexRecordOption::WithFreqs);
     let name_autocomplete_prefix_indexed_only =
         TextOptions::default().set_indexing_options(name_autocomplete_prefix_indexing);
-    let autocomplete_prefix_indexing = TextFieldIndexing::default()
-        .set_tokenizer("autocomplete_prefix")
+    let content_prefix_indexing = TextFieldIndexing::default()
+        .set_tokenizer("content_prefix")
         .set_index_option(IndexRecordOption::WithFreqs);
-    let autocomplete_prefix_indexed_only =
-        TextOptions::default().set_indexing_options(autocomplete_prefix_indexing);
+    let content_prefix_indexed_only =
+        TextOptions::default().set_indexing_options(content_prefix_indexing);
 
     let fields = Fields {
         path: builder.add_text_field("path", STRING | STORED),
@@ -275,8 +275,7 @@ pub(crate) fn build_schema() -> (Schema, Fields) {
         content_chars: builder.add_text_field("content_chars", cjk_chars_indexed_only),
         name_prefixes: builder
             .add_text_field("name_prefixes", name_autocomplete_prefix_indexed_only),
-        content_prefixes: builder
-            .add_text_field("content_prefixes", autocomplete_prefix_indexed_only),
+        content_prefixes: builder.add_text_field("content_prefixes", content_prefix_indexed_only),
     };
     (builder.build(), fields)
 }
@@ -302,9 +301,15 @@ fn register_tokenizers_in(
 ) {
     manager.register("jieba", mixed);
     manager.register("cjk_chars", tokenizer::CjkCharTokenizer);
+    // v6 索引的 schema 里 `content_prefixes` 仍叫这个名字，往里追加文件时照旧写长前缀，
+    // 旧程序读同一份索引才不会漏结果。
     manager.register(
         "autocomplete_prefix",
-        tokenizer::AutocompletePrefixTokenizer,
+        tokenizer::AutocompletePrefixTokenizer::for_names(),
+    );
+    manager.register(
+        "content_prefix",
+        tokenizer::AutocompletePrefixTokenizer::for_content(),
     );
     manager.register(
         "name_autocomplete_prefix",
